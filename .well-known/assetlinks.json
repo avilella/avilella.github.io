@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.github.avilella.ngsfever",
+      "sha256_cert_fingerprints": [
+        "5B:28:D3:3A:11:41:C0:8E:1A:A0:B4:AB:F5:18:45:C2:A8:2E:C0:6D:80:50:84:D7:6F:98:06:98:C7:D2:0F:63"
+      ]
+    }
+  }
+]
