@@ -78,6 +78,19 @@ button { font-family: inherit; color: inherit; }
 .speed-pill button:hover { background: var(--soft); }
 .speed-pill button.on { background: var(--accent); color: #fff; }
 .money-pill .delta { font-size: 12px; font-weight: 700; }
+.money-pill #tb-money.inf { font-size: 18px; line-height: 1; color: var(--accent); }
+/* ☕ Invite: a clock ring round the icon fills over the days until the directors can be asked over again */
+.invite-pill { padding: 3px 12px 3px 4px; }
+.invite-pill .clock { --inv-p: 1; --c: #c9d4e2; position: relative; flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  background: repeating-conic-gradient(from -1.5deg, rgba(255,255,255,.9) 0deg 3deg, transparent 3deg 30deg), conic-gradient(var(--c) calc(var(--inv-p) * 360deg), #dfe5ee 0deg); }
+.invite-pill .clock-face { width: 19px; height: 19px; border-radius: 50%; background: var(--panel); display: grid; place-items: center; font-size: 13px; line-height: 1; }
+.invite-pill.wait .clock { --c: #5b6f8c; }
+.invite-pill.wait #tb-lean, .invite-pill.idle #tb-lean { color: var(--muted); }
+.invite-pill.open .clock { --c: #ffb020; }
+.invite-pill.ready .clock { --c: #19e57c; animation: invite-glow 1.8s ease-in-out infinite; }
+.invite-pill.ready #tb-lean { color: #0b9a55; }
+@keyframes invite-glow { 0%, 100% { box-shadow: 0 0 0 1.5px rgba(25,229,124,.5), 0 0 6px rgba(25,229,124,.55); } 50% { box-shadow: 0 0 0 2.5px rgba(25,229,124,.85), 0 0 14px rgba(25,229,124,.9); } }
+@media (prefers-reduced-motion: reduce) { .invite-pill.ready .clock { animation: none; box-shadow: 0 0 0 2px rgba(25,229,124,.8), 0 0 10px rgba(25,229,124,.8); } }
 .spacer { flex: 1; }
 .delta.up { color: var(--green); }
 .delta.down { color: var(--red); }
@@ -259,6 +272,8 @@ body.touch #buildhint .btn { padding: 8px 13px; font-size: 13px; }
 @keyframes pressfill { from { --p: 0%; } to { --p: 100%; } }
 body.touch #view, body.touch #buildhint { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 #buildhint b { color: var(--yellow); }
+#buildhint .hint-off { color: #7dffb4; background: rgba(61,220,132,.2); border-radius: 999px; padding: 0 6px; font-weight: 800; }
+#buildhint .hint-next { color: #c9d6e6; font-weight: 600; }
 #buildhint .hint-qty { display: inline-flex; align-items: center; gap: 3px; margin-right: 3px; }
 #buildhint .hint-qty .btn { min-width: 30px; justify-content: center; font-size: 15px; line-height: 1; }
 #buildhint .hint-n { min-width: 34px; text-align: center; color: var(--yellow); font-size: 14px; font-variant-numeric: tabular-nums; }
@@ -895,7 +910,7 @@ body.hist-open #topbar, body.hist-open #toolbar, body.hist-open #toasts, body.hi
     <div class="pill" data-open="power" title="Electrical load / capacity"><span class="ico">⚡</span><span id="tb-power">—</span></div>
     <div class="pill" data-open="staff" title="Staff on site / hired"><span class="ico">👩‍🔬</span><span id="tb-staff">—</span></div>
     <div class="pill" data-open="orders" title="Customer orders"><span class="ico">📋</span><span id="tb-orders">—</span></div>
-    <div class="pill" data-open="lean" title="Clinical or research: which way the lab leans, its deals and the clinical suite"><span class="ico">⚖️</span><span id="tb-lean">—</span></div>
+    <div class="pill invite-pill" data-open="lean" id="tb-invite" title="Invite the clinical or research director over"><span class="clock" id="tb-clock" role="img" aria-label="Invite clock"><span class="clock-face">☕</span></span><span id="tb-lean">Invite</span></div>
     <div class="spacer"></div>
     <div class="pill sim-pill" data-act="hist-open" data-from="topbar" title="History mode: forty years of DNA sequencing, card by card, with the market share of each maker">📜<span class="brand-name">History</span></div>
     <div class="pill sim-pill" data-act="sim-open" title="Simulation mode: compare two lab set-ups on the same orders">🔬<span class="brand-name">Simulate</span></div>
@@ -1821,7 +1836,7 @@ function adoptXKit(id) {
   if (!S.xkits) S.xkits = {};
   if (S.xkits[id]) return { ok: false, reason: 'Already adopted' };
   const price = equipPrice(p);
-  if (S.money < price) return { ok: false, reason: 'Not enough money' };
+  if (!canAfford(price)) return { ok: false, reason: 'Not enough money' };
   addMoney(-price, 'xkits');
   S.xkits[id] = S.t;
   notify('🧴', `${p.vendor} ${p.name} adopted: its X steps are now bench work for your staff, then library prep and sequencing.`, 'good');
@@ -2233,26 +2248,31 @@ function canPlace(kind, key, cx, cz, rot, wall = null, ignoreId = null, more = [
   return { ok: true, bench };
 }
 const ordinal = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
-// Lab kit that stands on the floor or a bench can be placed several at a time, side by side
-const canRow = (kind, key) => kind === 'equip' && EQUIP[key]?.form !== 'wall';
+// Sequencers, multiomics instruments and lab kit that stands on the floor or a bench can be placed several at a time, side by side
+const canRow = (kind, key) => kind === 'inst' || (kind === 'equip' && !!EQUIP[key] && EQUIP[key].form !== 'wall');
+// Buying several sequencers or multiomics instruments in one go earns a volume discount (lab kit has none).
+const BULK_OFF = [[8, 0.2], [4, 0.1], [2, 0.05]];
+const bulkItem = (kind, key) => kind === 'inst' || String(key).startsWith('x_');
+const bulkOff = (kind, key, n) => (bulkItem(kind, key) ? (BULK_OFF.find(([m]) => n >= m) || [0, 0])[1] : 0);
 // The spots of a row of n copies centred on (cx, cz): side by side along the item's width, all facing the same way.
 function rowSpots(kind, key, cx, cz, rot, n) {
   const { fw, fd } = footprintOf(kind === 'inst' ? INST[key] : EQUIP[key], rot);
   const [sx, sz] = rot % 2 ? [0, fd] : [fw, 0], k0 = -Math.floor((n - 1) / 2);
   return Array.from({ length: n }, (_, i) => ({ cx: cx + (k0 + i) * sx, cz: cz + (k0 + i) * sz, rot }));
 }
-const rowPrice = (kind, key, spots) => spots.reduce((a, p) => a + installPrice(kind, key, p.cx), 0);
+const unitPrice = (kind, key, cx, off = 0) => Math.round(installPrice(kind, key, cx) * (1 - off));
+const rowPrice = (kind, key, spots) => { const off = bulkOff(kind, key, spots.length); return spots.reduce((a, p) => a + unitPrice(kind, key, p.cx, off), 0); };
 // Places a whole row, or nothing if any of it does not fit or the lab cannot pay for all of it.
 function placeRow(kind, key, spots) {
   if (spots.length === 1) return placeObject(kind, key, spots[0].cx, spots[0].cz, spots[0].rot);
-  const price = rowPrice(kind, key, spots);
-  if (S.money < price) return { ok: false, reason: `${spots.length} cost ${fmtMoney(price)} — take a loan in 💰 Finances` };
+  const price = rowPrice(kind, key, spots), off = bulkOff(kind, key, spots.length);
+  if (!canAfford(price)) return { ok: false, reason: `${spots.length} cost ${fmtMoney(price)} — take a loan in 💰 Finances` };
   const [a, ...more] = spots;
   const chk = canPlace(kind, key, a.cx, a.cz, a.rot, null, null, more);
   if (!chk.ok) return chk;
   const objs = [];
   for (const p of spots) {
-    const r = placeObject(kind, key, p.cx, p.cz, p.rot);
+    const r = placeObject(kind, key, p.cx, p.cz, p.rot, null, off);
     if (!r.ok) return objs.length ? { ok: true, obj: objs[0], objs, reason: r.reason } : r;
     objs.push(r.obj);
   }
@@ -2276,10 +2296,11 @@ function staffBlocked(cellKeys) {
   return S.staff.some(p => p.state !== 'off' && cellKeys.has(ck(Math.floor(p.x / GRID), Math.floor(p.z / GRID))) && p.state !== 'enter' && p.state !== 'exit');
 }
 
-function placeObject(kind, key, cx, cz, rot, wall = null) {
+// off: the volume discount when it is one of several bought together (placeRow)
+function placeObject(kind, key, cx, cz, rot, wall = null, off = 0) {
   const def = kind === 'inst' ? INST[key] : EQUIP[key];
-  const price = installPrice(kind, key, cx);   // lab kit in the clinical suite pays for its validation
-  if (S.money < price) return { ok: false, reason: 'Not enough money — take a loan in 💰 Finances' };
+  const price = unitPrice(kind, key, cx, off);   // lab kit in the clinical suite pays for its validation
+  if (!canAfford(price)) return { ok: false, reason: 'Not enough money — take a loan in 💰 Finances' };
   const chk = canPlace(kind, key, cx, cz, rot, wall);
   if (!chk.ok) return chk;
   const o = addObjectRaw(kind, key, cx, cz, rot, wall ? { wall } : {});
@@ -2303,7 +2324,7 @@ function moveObject(o, cx, cz, rot, wall = null) {
   if (crossing && riders.length) return { ok: false, reason: 'Clear the bench before moving it to the other side of the glass wall' };
   // into the suite for the first time: validation
   const fee = crossing && inClin(cx) && !o.validated && validatesIn(o.kind, instDef(o)) ? Math.round((o.kind === 'inst' ? instPrice(INST[o.key]) : equipPrice(EQUIP[o.key])) * CLIN_VALIDATE) : 0;
-  if (fee && S.money < fee) return { ok: false, reason: `Validating it for the clinical suite costs ${fmtMoney(fee)}` };
+  if (fee && !canAfford(fee)) return { ok: false, reason: `Validating it for the clinical suite costs ${fmtMoney(fee)}` };
   if (fee) { addMoney(-fee, o.kind === 'inst' ? 'instruments' : 'equipment'); o.validated = true; o.price += fee; notify('🩺', `${defName(o)} validated for the clinical suite: ${fmtMoney(fee)}.`, '', o.id); }
   unplug(o);
   o.cx = cx; o.cz = cz; o.rot = rot; if (wall) o.wall = wall;
@@ -2485,7 +2506,9 @@ function addMoney(amount, cat, key = null) {
   m[cat] = (m[cat] || 0) + amount;
 }
 function availableCredit() { return Math.max(0, loanLimit() - S.loan); }
-function canAfford(price) { return S.money >= price; }
+// Infinite Money (⚙️ Settings): anything can be paid for, while the balance and the books still count every dollar
+const infMoney = () => !!(S.settings && S.settings.infMoney) && !S.sim;
+function canAfford(price) { return infMoney() || S.money >= price; }
 function netWorth() {
   let assets = 0;
   for (const o of Object.values(S.objects)) assets += assetValue(o);
@@ -3142,7 +3165,7 @@ function hireCandidate(id, free = false, clin = false) {
   if (clin && (!hasClin() || !ROLES[c.role].wet)) return { ok: false, reason: 'Only lab staff can be hired for the clinical suite' };
   const salaryBase = clin ? Math.round(c.salaryBase * CLIN_PAY / 500) * 500 : c.salaryBase;
   const fee = free ? 0 : Math.round(salaryOf({ ...c, salaryBase, clin }) / 12);
-  if (!free && S.money < fee) return { ok: false, reason: 'Not enough money for the hiring fee' };
+  if (!free && !canAfford(fee)) return { ok: false, reason: 'Not enough money for the hiring fee' };
   if (fee) addMoney(-fee, 'hiring');
   S.candidates = S.candidates.filter(x => x.id !== id);
   const di = doorInfo();
@@ -3312,7 +3335,7 @@ function stockKit(id) {
   if (!k) return { ok: false, reason: 'No such kit' };
   if (S.kits[id]) return { ok: false, reason: 'Already stocked' };
   const price = equipPrice(k);
-  if (S.money < price) return { ok: false, reason: 'Not enough money' };
+  if (!canAfford(price)) return { ok: false, reason: 'Not enough money' };
   addMoney(-price, 'kits');
   S.kits[id] = S.t;
   return { ok: true };
@@ -3871,7 +3894,7 @@ function onNewMonth(prevKey) {
   const tot = monthTotals(prevKey);
   track('round_completed', { round: roundNow(), game_year: +prevKey.slice(0, 4), result: tot.net >= 0 ? 'profit' : 'loss', delivered: S.stats.delivered });
   notify('📅', `${monthLabel(prevKey)} closed: income ${fmtMoney(tot.inc)}, costs ${fmtMoney(-tot.exp)}, ${tot.net >= 0 ? 'profit' : 'loss'} ${fmtMoney(Math.abs(tot.net))}.`, tot.net >= 0 ? 'good' : 'warn', null, () => openPanel('finance'));
-  if (S.money < 0) {
+  if (S.money < 0 && !infMoney()) {
     S.debtMonths++;
     if (S.debtMonths >= 3) { S.gameOver = true; trackGameEnd('bankrupt'); showGameOver(); return; }
     notify('🚨', `Your balance is negative! Take a loan or sell assets — bankruptcy in ${3 - S.debtMonths} month(s).`, 'bad', null, () => openPanel('finance'));
@@ -3924,7 +3947,7 @@ function expandInfo(side) {
 function expandLab(side) {
   const info = expandInfo(side);
   if (!info.ok) return { ok: false, reason: 'The lab cannot grow any further this way' };
-  if (S.money < info.cost) return { ok: false, reason: 'Not enough money' };
+  if (!canAfford(info.cost)) return { ok: false, reason: 'Not enough money' };
   const L = S.lab;
   if (side === 'N') { L.z0 -= EXPAND_CELLS; L.h += EXPAND_CELLS; if (L.door.side === 'E' || L.door.side === 'W') L.door.off += EXPAND_CELLS; }
   if (side === 'S') L.h += EXPAND_CELLS;
@@ -3938,7 +3961,7 @@ function expandLab(side) {
 const upgradeCost = () => Math.round(S.settings.upgradeCost * priceLevel());
 function upgradePower() {
   const cost = upgradeCost();
-  if (S.money < cost) return { ok: false, reason: 'Not enough money' };
+  if (!canAfford(cost)) return { ok: false, reason: 'Not enough money' };
   addMoney(-cost, 'construction');
   S.lab.powerCap += 15; S.lab.upgrades++;
   return { ok: true };
@@ -4059,7 +4082,7 @@ function sendToConference(p) {
   const why = trainBlock(p);
   if (why) return { ok: false, reason: why };
   const c = nextConference();
-  if (S.money < c.cost) return { ok: false, reason: `Not enough money for ${c.key} (${fmtMoney(c.cost)})` };
+  if (!canAfford(c.cost)) return { ok: false, reason: `Not enough money for ${c.key} (${fmtMoney(c.cost)})` };
   addMoney(-c.cost, 'training');
   p.training = { kind: 'conference', name: `${c.key} ${c.year}`, until: S.t + c.days * 24 };
   if (p.state !== 'off') goLeave(p);
@@ -4163,7 +4186,7 @@ function showTrainModal(id, result = null, offer = false) {
     <div class="train-cards">
       <div class="train-card"><div class="big">🎤</div><div class="dn">Conference</div><div class="small">${esc(c.name)} ${c.year}</div>
         <div class="tiny muted">${fmtMoney(c.cost)} incl. travel · away ${c.days} days</div>
-        <button class="btn" data-act="train-conf" data-id="${p.id}" ${can && S.money >= c.cost ? '' : 'disabled'}>Send to ${esc(c.key)}</button></div>
+        <button class="btn" data-act="train-conf" data-id="${p.id}" ${can && canAfford(c.cost) ? '' : 'disabled'}>Send to ${esc(c.key)}</button></div>
       <div class="train-card"><div class="big">🎧</div><div class="dn">Webinar</div><div class="small">Free</div>
         <div class="tiny muted">2–3 h at a quiet seat, no lab work meanwhile</div>
         <button class="btn" data-act="train-web" data-id="${p.id}" ${can ? '' : 'disabled'}>Join a webinar</button></div>
@@ -4310,7 +4333,7 @@ function openClinicalSuite() {
   const why = canOpenSuite();
   if (why) return { ok: false, reason: why };
   const cost = clinSuiteCost();
-  if (S.money < cost) return { ok: false, reason: `Not enough money (${fmtMoney(cost)})` };
+  if (!canAfford(cost)) return { ok: false, reason: `Not enough money (${fmtMoney(cost)})` };
   addMoney(-cost, 'construction');
   addClinicalSuite();
   notify('🩺', `The clinical suite is open: buy a Dx sequencer 🧬, a prep station and QC for it, and hire staff for it in 👩‍🔬 Staff.`, 'good', null, () => openPanel('sequencers'));
@@ -4410,7 +4433,7 @@ const NEEDS_SUITE = () => (hasClin() ? '' : 'needs a clinical suite');
 const OFFERS = {
   suite: { side: 'clin', icon: '🏗️', title: 'Open a clinical suite', lean: -20,
     pitch: 'My patients need a lab that can report results. Wall off five metres at the east end and you can take diagnostic work.',
-    needs: () => canOpenSuite() || (S.money < clinSuiteCost() ? `needs ${fmtMoney(clinSuiteCost())}` : ''),
+    needs: () => canOpenSuite() || (!canAfford(clinSuiteCost()) ? `needs ${fmtMoney(clinSuiteCost())}` : ''),
     cost: () => clinSuiteCost(),
     pros: () => [`A ${((CLIN_W - 1) * GRID).toFixed(1)} × ${(S.lab.h * GRID).toFixed(1)} m clinical suite behind a glass wall, through an airlock`, `Dx orders from hospitals: patient samples at ${(S.settings.dxPremium || 2.2).toFixed(1)}× research prices`],
     cons: () => [`${fmtMoney(clinSuiteCost())} to build and fit out, plus its rent`, 'Only Dx instruments and staff hired for the suite work in it'],
@@ -4477,7 +4500,7 @@ const OFFERS = {
     pros: () => [`${$usd(250000)} now`, '20% more research orders for a year'], cons: () => ['Research prices 10% lower for that year (consortium rates)'] },
   beta: { side: 'ruo', icon: '🧪', title: 'Early-access site', lean: 10, months: 12,
     pitch: () => `${betaInst()?.vendor || 'A vendor'} is looking for early-access sites for the ${betaInst()?.name || 'newest sequencer'}. Interested?`,
-    needs: () => !betaInst() ? 'no new sequencer on sale' : !findSpot('inst', betaInst().id, 'ruo') ? 'no room for it in the research lab' : S.money < instPrice(betaInst()) * 0.4 ? `needs ${fmtMoney(instPrice(betaInst()) * 0.4)}` : '',
+    needs: () => !betaInst() ? 'no new sequencer on sale' : !findSpot('inst', betaInst().id, 'ruo') ? 'no room for it in the research lab' : !canAfford(instPrice(betaInst()) * 0.4) ? `needs ${fmtMoney(instPrice(betaInst()) * 0.4)}` : '',
     cost: () => Math.round(instPrice(betaInst()) * 0.4),
     pros: () => [`A ${betaInst()?.name} at 60% off (${fmtMoney(instPrice(betaInst() || {}) * 0.4)})`, 'Reputation +0.2 from the papers'],
     cons: () => ['Early units break down 2.5× as often for a year', 'You share your run data with the vendor'],
@@ -4534,7 +4557,7 @@ function offerBlock(off) {
   const why = off.needs ? off.needs() : '';
   if (why) return why;
   const cost = -(off.cash || 0) * priceLevel() + (off.cost ? off.cost() : 0);
-  if (cost > 0 && S.money < cost) return `needs ${fmtMoney(cost)}`;
+  if (cost > 0 && !canAfford(cost)) return `needs ${fmtMoney(cost)}`;
   return '';
 }
 // The next pair: a theme not offered lately, each side replaced by an available offer of its own when needed.
@@ -4689,7 +4712,7 @@ function leanPanel() {
   const suite = hasClin()
     ? `<div class="okbox small">🩺 <b>Clinical suite</b>: ${((L.x0 + L.w - 1 - L.clin.x) * GRID).toFixed(1)} × ${(L.h * GRID).toFixed(1)} m behind the glass wall. ${Object.values(S.objects).filter(o => o.kind === 'inst' && sideOf(o) === 'clin').length} sequencer(s), ${S.staff.filter(p => p.clin).length} clinical staff.${S.flags?.accredited ? ' 📜 Accredited.' : ''}${S.flags?.ldt ? ' 🧾 Lab-developed tests allowed.' : ''}</div>`
     : `<div class="card"><b>🩺 No clinical suite</b><p class="small">A research-only lab: everyone works on everything. A clinical suite adds 5 m of building at the east end behind a glass wall with an airlock pod, for Dx instruments, clinical staff and Dx orders at ${(S.settings.dxPremium || 2.2).toFixed(1)}× research prices.</p>
-      <button class="btn mint" data-act="clin-open" ${why || S.money < clinSuiteCost() ? 'disabled' : ''}>Open a clinical suite · ${fmtMoney(clinSuiteCost())}</button>${why ? `<div class="tiny muted mt">${esc(why)}</div>` : ''}</div>`;
+      <button class="btn mint" data-act="clin-open" ${why || !canAfford(clinSuiteCost()) ? 'disabled' : ''}>Open a clinical suite · ${fmtMoney(clinSuiteCost())}</button>${why ? `<div class="tiny muted mt">${esc(why)}</div>` : ''}</div>`;
   const list = deals.length ? deals.map(d => {
     const off = OFFERS[d.key];
     const name = off ? `${off.icon} ${off.title}` : d.side === 'clin' ? '🩺 Hospitals cooling off' : '🎓 Academic users cooling off';
@@ -4697,11 +4720,11 @@ function leanPanel() {
   }).join('') : '<p class="small muted">No deals running.</p>';
   const log = (S.leanLog || []).slice(-8).reverse().map(x => `<div class="row tiny"><span class="grow">${OFFERS[x.key]?.icon || ''} ${esc(OFFERS[x.key]?.title || x.key)}</span><span class="muted">${fmtDate(x.t, false)} · ${leanText(x.lean)}</span></div>`).join('');
   const next = S.settings.dealOffers ? (S.nextDealOffer ? `Next offers around ${fmtDate(S.nextDealOffer, false)}.` : 'The first offers come about six weeks in.') : 'Scheduled offers are off (⚙️ Settings), but you can still invite them over.';
-  return { body: `${leanBarHtml()}<p class="small center"><b>${esc(leanText())}</b> · ${esc(leanEffects().join(' · '))}</p>
+  return { body: `${S.dealOffer ? `<button class="btn sm" data-act="deal-show">See the open offers again</button>` : inviteHtml()}
+    ${leanBarHtml()}<p class="small center"><b>${esc(leanText())}</b> · ${esc(leanEffects().join(' · '))}</p>
     <p class="tiny muted">Leaning clinical brings more Dx orders at better prices and fewer research ones; leaning research the reverse, and academic pay scales. The lean drifts 2 points a month back towards the middle. Past 70 either way, the other side may lose patience.</p>
     ${suite}
     <h3>Deals running</h3>${list}
-    ${S.dealOffer ? `<button class="btn sm" data-act="deal-show">See the open offers again</button>` : inviteHtml()}
     <p class="tiny muted">${next}</p>
     ${log ? `<h3>Choices so far</h3>${log}` : ''}` };
 }
@@ -4711,7 +4734,7 @@ function leanPanel() {
 // opens on a little animated scene of its side, the director at a table: Val at a clinical desk (ECG monitor,
 // accreditation certificate, clipboard, tube rack), Rhea at an academic one (bookshelf, chalkboard, a wobbling
 // pile of papers, coffee). They type out their pitches, bicker while you decide, and react to your choice.
-// The player can also invite them over (⚖️ panel), at most once every VISIT_GAP_D days.
+// The player can also invite them over (☕ Invite in the top bar, then the panel it opens), at most once every VISIT_GAP_D days.
 // Animations are CSS (style.css, .vs-*); this file draws the SVG and runs the conversation.
 
 const VISIT_GAP_D = 14;
@@ -4727,6 +4750,17 @@ function canInvite() {
   if (S.t < free) return `They came by ${fmtDays((S.t - lastVisit()) / 24)} ago: they can come again on ${fmtDate(free, false)}`;
   if (!pickDealPair()) return 'Neither of them has anything to offer right now';
   return '';
+}
+// The top bar's ☕ Invite pill. Its clock ring fills over the VISIT_GAP_D days after a visit and turns bright green
+// once they can be asked over again; amber while their offers wait for an answer, grey when neither has anything.
+function inviteState() {
+  const why = canInvite(), free = lastVisit() + VISIT_GAP_D * 24;
+  const p = clamp((S.t - lastVisit()) / (VISIT_GAP_D * 24), 0, 1);
+  const lean = ` · Lean: ${leanText()}`;
+  if (!why) return { cls: 'ready', p: 1, text: 'Invite', title: `Invite ${VAL.name} (clinical director) or ${RHEA.name} (research director) over: they can come now, each with a deal${lean}` };
+  if (S.dealOffer) return { cls: 'open', p: 1, text: 'Offers', title: `${VAL.name} and ${RHEA.name} are waiting for your answer${lean}` };
+  if (S.t < free) return { cls: 'wait', p, text: `Invite in ${Math.max(1, Math.ceil((free - S.t) / 24))}d`, title: `Invite ${VAL.name} or ${RHEA.name} over: ${why}${lean}` };
+  return { cls: 'idle', p: 1, text: 'Invite', title: `Invite ${VAL.name} or ${RHEA.name} over: ${why}${lean}` };
 }
 function inviteVisit() {
   const why = canInvite();
@@ -8518,7 +8552,7 @@ function previewExpand(side) {
   const x0 = L.x0 * GRID, z0 = L.z0 * GRID, W = L.w * GRID, H = L.h * GRID;
   const r = { N: [x0, z0 - n, W, n], S: [x0, z0 + H, W, n], W: [x0 - n, z0, n, H], E: [x0 + W, z0, n, H] }[side];
   const info = expandInfo(side);
-  const m = new THREE.Mesh(new THREE.BoxGeometry(r[2], 0.06, r[3]), new THREE.MeshBasicMaterial({ color: info.ok && S.money >= info.cost ? '#3ddc84' : '#ff5a5f', transparent: true, opacity: 0.45 }));
+  const m = new THREE.Mesh(new THREE.BoxGeometry(r[2], 0.06, r[3]), new THREE.MeshBasicMaterial({ color: info.ok && canAfford(info.cost) ? '#3ddc84' : '#ff5a5f', transparent: true, opacity: 0.45 }));
   m.position.set(r[0] + r[2] / 2, 0.03, r[1] + r[3] / 2);
   R.scene.add(m); R.expandPreview = m;
   if (!R.expandTag) { R.expandTag = document.createElement('div'); R.expandTag.className = 'expand-tag'; document.getElementById('floaters').appendChild(R.expandTag); }
@@ -8932,8 +8966,10 @@ function updateTopBar() {
   sh.textContent = isHoliday(S.t) ? '🎉 Holiday' : !isWorkday(S.t) ? '🏖️ Weekend' : anyOn ? '🟢 Lab open' : '🌙 After hours';
   sh.className = 'shift' + (anyOn ? ' on' : '');
   document.querySelectorAll('#tb-speed button').forEach(b => b.classList.toggle('on', +b.dataset.speed === S.speed));
-  $('#tb-money').textContent = fmtMoney(S.money);
-  $('#tb-money').className = S.money < 0 ? 'bad' : '';
+  const inf = infMoney();
+  $('#tb-money').textContent = inf ? '∞' : fmtMoney(S.money);
+  $('#tb-money').className = inf ? 'inf' : S.money < 0 ? 'bad' : '';
+  $('#tb-money').parentElement.title = inf ? `Infinite Money (⚙️ Settings): the books still say ${fmtMoney(S.money)} · open finances` : 'Balance — open finances';
   const tot = monthTotals(monthKey(S.t));
   const d = $('#tb-month');
   d.textContent = fmtMoney(tot.net, true) + ' this month';
@@ -8944,8 +8980,14 @@ function updateTopBar() {
   $('#tb-staff').textContent = `${S.staff.filter(inLabNow).length}/${S.staff.length}`;
   const offers = S.orders.filter(o => o.status === 'offer').length, act = activeOrders().length;
   $('#tb-orders').textContent = `${act} active · ${offers} new`;
-  const lean = $('#tb-lean');
-  if (lean) lean.textContent = leanText();
+  const inv = $('#tb-invite');
+  if (inv) {
+    const st = inviteState();
+    inv.className = 'pill invite-pill ' + st.cls; inv.title = st.title;
+    $('#tb-clock').style.setProperty('--inv-p', st.p.toFixed(3));
+    $('#tb-clock').setAttribute('aria-label', st.cls === 'wait' ? `${Math.round(st.p * 100)}% of the way to the next invitation` : st.cls === 'ready' ? 'Ready: invite them now' : st.text);
+    $('#tb-lean').textContent = st.text;
+  }
   $('#badge-orders').textContent = offers || '';
 }
 
@@ -9107,7 +9149,7 @@ const PANELS = {
       const estAny = d.priceEst || d.kits.some(k => k.est.length) || d.dimsEst;
       const st = instStatus(d);
       const cost = rc === 'sanger' ? `${fmtUnitCost(Math.min(...d.kits.map(k => kitCost(d.id, k) / k.reads)))}/read` : `${fmtUnitCost(bestPgb(d) * priceLevel())}/Gb`;
-      return `<div class="card ${S.money >= price ? '' : 'cant'}" data-act="buy-inst" data-key="${d.id}" title="Click to place · Specs for kits & details">
+      return `<div class="card ${canAfford(price) ? '' : 'cant'}" data-act="buy-inst" data-key="${d.id}" title="Click to place · Specs for kits & details">
         <div class="pic">${picHtml('inst', d.id)}<span class="flag">${st !== 'available' ? `<span class="tag ${st === 'discontinued' ? 'bad' : st === 'new' ? 'good' : st === 'last year' ? 'warn' : ''}">${st}</span>` : ''}</span></div>
         <div class="body">
           <div class="name">${esc(d.name)}</div>
@@ -9129,6 +9171,7 @@ const PANELS = {
         ${hasClin() ? `<span class="chip ${f.dxOnly ? 'on' : ''}" data-act="chip-f" data-k="dxOnly" title="In vitro diagnostic versions, for the clinical suite">🩺 Dx only</span>` : ''}
       </div>
       ${hasClin() ? `<p class="tiny muted mt">🩺 Dx instruments go in the clinical suite, research (RUO) ones outside it${S.flags?.ldt ? ' (or inside, validated as lab-developed tests, +' + Math.round(CLIN_VALIDATE * 100) + '%)' : ''}. Dx versions cost ${Math.round((DX_PRICE - 1) * 100)}% more, their reagent kits ${Math.round((DX_REAGENT - 1) * 100)}% more.</p>` : ''}
+      ${bulkNote()}
       <div class="field"><label>Max price <span class="v">${f.maxPrice >= 4000 ? 'any' : fmtK(f.maxPrice)}</span></label><input type="range" min="10" max="4000" step="10" value="${f.maxPrice}" data-filter="maxPrice"></div>
       <div class="field"><label>Min output per run <span class="v">${f.minYield <= 0 ? 'any' : fmtGb(yieldFromSlider(f.minYield))}</span></label><input type="range" min="0" max="60" step="1" value="${f.minYield}" data-filter="minYield"></div>
       <div class="field"><label>Max shortest batch (conditioning + run) <span class="v">${f.maxDays >= 8 ? 'any' : fmtDays(f.maxDays)}</span></label><input type="range" min="0.25" max="8" step="0.25" value="${f.maxDays}" data-filter="maxDays"></div>
@@ -9251,8 +9294,8 @@ const PANELS = {
     const list = S.staff.map(p => staffItem(p)).join('');
     const cands = S.candidates.map(c => {
       const fee = Math.round(salaryOf(c) / 12), cfee = Math.round(salaryOf({ ...c, salaryBase: Math.round(c.salaryBase * CLIN_PAY / 500) * 500, clin: true }) / 12);
-      const clin = hasClin() && ROLES[c.role].wet ? `<button class="btn sm clin ${S.money < cfee ? 'disabled' : ''}" data-act="hire-clin" data-id="${c.id}" title="Works only in the clinical suite, on Dx orders; earns ${Math.round((CLIN_PAY - 1) * 100)}% more">🩺 Clinical · ${fmtMoney(cfee)}</button>` : '';
-      return `<div class="item"><div class="title"><span class="avatar" style="background:${c.look.shirt}22">${ROLES[c.role].icon}</span><span class="grow">${esc(c.name)}<div class="sub">${ROLES[c.role].name} · ${fmtMoney(salaryOf(c))}/yr</div></span>${clin ? '<span class="hire-pair">' : ''}<button class="btn sm ${clin ? '' : 'mint'} ${S.money < fee ? 'disabled' : ''}" data-act="hire" data-id="${c.id}">${clin ? '🎓 Research' : 'Hire'} · ${fmtMoney(fee)}</button>${clin}${clin ? '</span>' : ''}</div>
+      const clin = hasClin() && ROLES[c.role].wet ? `<button class="btn sm clin ${!canAfford(cfee) ? 'disabled' : ''}" data-act="hire-clin" data-id="${c.id}" title="Works only in the clinical suite, on Dx orders; earns ${Math.round((CLIN_PAY - 1) * 100)}% more">🩺 Clinical · ${fmtMoney(cfee)}</button>` : '';
+      return `<div class="item"><div class="title"><span class="avatar" style="background:${c.look.shirt}22">${ROLES[c.role].icon}</span><span class="grow">${esc(c.name)}<div class="sub">${ROLES[c.role].name} · ${fmtMoney(salaryOf(c))}/yr</div></span>${clin ? '<span class="hire-pair">' : ''}<button class="btn sm ${clin ? '' : 'mint'} ${!canAfford(fee) ? 'disabled' : ''}" data-act="hire" data-id="${c.id}">${clin ? '🎓 Research' : 'Hire'} · ${fmtMoney(fee)}</button>${clin}${clin ? '</span>' : ''}</div>
         <div class="sub">${traitsHtml(c)}</div></div>`;
     }).join('');
     return { body: `<div class="kv"><dt>Team</dt><dd>${S.staff.length} (${S.staff.filter(p => ROLES[p.role].wet).length} wet-lab${hasClin() ? `, ${S.staff.filter(p => p.clin).length} in the clinical suite 🩺` : ''})</dd><dt>Payroll</dt><dd>${fmtMoney(payroll)}/month</dd><dt>Shift</dt><dd>${S.settings.shiftStart}:00–${S.settings.shiftEnd}:00 ${S.settings.weekendShifts ? '7 days' : 'Mon–Fri'}</dd></div>
@@ -9272,7 +9315,8 @@ const PANELS = {
     const payroll = S.staff.reduce((a, p) => a + salaryOf(p), 0) / 12;
     const small = niceRound(1e5 * priceLevel()), big = niceRound(5e5 * priceLevel());
     return { body: `
-      <div class="kv"><dt>Balance</dt><dd class="${S.money < 0 ? 'bad' : ''}">${fmtMoney(S.money)}</dd><dt>Loan</dt><dd>${fmtMoney(S.loan)} <span class="muted small">@ ${S.settings.apr}% APR</span></dd><dt>Net worth</dt><dd>${fmtMoney(netWorth())}</dd><dt>Credit available</dt><dd>${fmtMoney(availableCredit())}</dd></div>
+      ${infMoney() ? `<div class="okbox small">♾️ <b>Infinite Money</b> is on (⚙️ Settings): anything can be bought. Income, costs, the balance on the books and net worth are still counted as if it were off, but a negative balance never bankrupts the lab.</div>` : ''}
+      <div class="kv"><dt>Balance</dt><dd class="${S.money < 0 && !infMoney() ? 'bad' : ''}">${infMoney() ? `♾️ Infinite</dd><dt>On the books</dt><dd class="${S.money < 0 ? 'bad' : ''}">` : ''}${fmtMoney(S.money)}</dd><dt>Loan</dt><dd>${fmtMoney(S.loan)} <span class="muted small">@ ${S.settings.apr}% APR</span></dd><dt>Net worth</dt><dd>${fmtMoney(netWorth())}</dd><dt>Credit available</dt><dd>${fmtMoney(availableCredit())}</dd></div>
       <div class="row wrap mt"><button class="btn sm" data-act="loan" data-amt="${small}">Borrow ${fmtMoney(small)}</button><button class="btn sm" data-act="loan" data-amt="${big}">Borrow ${fmtMoney(big)}</button><button class="btn sm ghost" data-act="repay" data-amt="${small}">Repay ${fmtMoney(small)}</button><button class="btn sm ghost" data-act="repay" data-amt="1e12">Repay all</button></div>
       ${inflationHtml()}
       <h3>Balance & net worth</h3>
@@ -9316,7 +9360,9 @@ const PANELS = {
         <button class="btn sm ghost" data-act="nick-all">🎲 Rename them all</button></div>
       <p class="tiny muted">New sequencers, multiomics instruments, library-prep stations and QC devices are named after a character as they are bought; type any name in an instrument's side panel.</p>
       <h3>Toggles</h3>${toggles}
-      ${sliders}` };
+      ${sliders}
+      <h3>Money</h3>
+      <div class="toggle ${s.infMoney ? 'on' : ''}" data-act="toggle" data-key="infMoney"><span>♾️ Infinite Money<span class="desc">Buy anything, whatever the balance. 💰 Finances still counts every income and cost, the balance on the books and net worth as if it were off, but a negative balance never bankrupts the lab.</span></span><span class="sw"></span></div>` };
   },
   help() {
     return { body: `
@@ -9350,18 +9396,18 @@ const PANELS = {
       <h3>People & time</h3>
       <p>The calendar starts on 1 January. Staff work ${S.settings.shiftStart}:00–${S.settings.shiftEnd}:00 on weekdays (toggle weekend shifts in Settings); sequencers run 24/7. Tired staff work slower and make mistakes — idle ones go for coffee ☕. Rent, salaries, service contracts and loan interest are billed monthly.</p>
       <h3>Clinical or research (RUO)</h3>
-      <p>🔬 A lab starts <b>research only</b> (RUO, research use only): every lab member works on every task. From ${firstDx()?.year || 2013}, when the first Dx sequencer went on sale, a new game can also start with a 🩺 <b>clinical suite</b>: 5 m more at the east end behind a glass wall (or open one later from ⚖️ in the top bar).</p>
+      <p>🔬 A lab starts <b>research only</b> (RUO, research use only): every lab member works on every task. From ${firstDx()?.year || 2013}, when the first Dx sequencer went on sale, a new game can also start with a 🩺 <b>clinical suite</b>: 5 m more at the east end behind a glass wall (or open one later from ☕ Invite in the top bar).</p>
       <ul class="small"><li>Only <b>Dx sequencers</b> stand in the suite: the cleared or CE-IVD versions, such as MiSeqDx, NextSeq 550Dx or NovaSeq 6000Dx. Many instruments have none (there is no NextSeq 2000Dx). They cost 25% more, their kits 20% more, and some run fewer kinds of run (NovaSeq 6000Dx takes S2 and S4 flow cells only). Research sequencers and multiomics platforms stay outside, and lab kit installed in the suite pays 50% more for validation.</li>
       <li><b>Dx orders</b> (patient samples from hospitals: clinical exomes and genomes, oncology panels, NIPT, ctDNA…) pay about ${(S.settings.dxPremium || 2.2).toFixed(1)}× research prices, but turnaround is tighter, QC is compulsory, and a late report loses 10% a day and more reputation.</li>
       <li>👩‍🔬 Hire wet-lab staff <b>for the clinical suite</b> (they earn 15% more and wear teal gowns, bouffant caps, goggles and gloves, where research staff wear white coats): they work only on Dx orders, and research staff never work in the suite.</li>
       <li>🚪 The way in is an <b>airlock pod</b> in the glass wall. Every trip in or out, clinical staff spend ${Math.round(DECON_H * 60)} minutes sealed inside while vapour and a light ring decontaminate them, so a break room on the far side costs them time.</li>
       <li>🔒 When no one is in the suite or on the way in, it <b>secures itself</b>: the pod locks, UV-C lamps bathe it in violet and laser beams sweep it. It all switches off as soon as one of your clinical staff heads for the pod.</li></ul>
       <p>⚖️ Every five to eight weeks <b>Dr. Val Idation</b> (clinical, on the left) and <b>Prof. Rhea Search</b> (research, on the right) each make an offer: hospital contracts, accreditation, companion diagnostics and tenders on one side; grants, early-access instruments, fellows and consortia on the other. Take one or neither. Each deal tilts the lab towards its side: leaning clinical brings more Dx orders at better prices and fewer research ones, and leaning research the reverse. The lean drifts back slowly, but past 70 either way the other side may turn its back on you for a while.</p>
-      <p>☕ <b>Invite them over</b> (⚖️ panel) when you want a deal sooner: they come straight away, at most once every ${VISIT_GAP_D} days, and the next scheduled visit moves back. They sit at their own desks, Dr. Val in a clinical office and Prof. Rhea in a book-lined study, pitch their offers, bicker while you decide, and take your answer as well as they can. A deal that is still running is not offered again.</p>
+      <p>☕ <b>Invite them over</b> (☕ <b>Invite</b> in the top bar) when you want a deal sooner: they come straight away, at most once every ${VISIT_GAP_D} days, and the next scheduled visit moves back. The clock ring round the ☕ fills over those ${VISIT_GAP_D} days and glows bright green when they can come again. They sit at their own desks, Dr. Val in a clinical office and Prof. Rhea in a book-lined study, pitch their offers, bicker while you decide, and take your answer as well as they can. A deal that is still running is not offered again.</p>
       <h3>Controls</h3>
-      <div class="kv"><dt>Pan</dt><dd>left-drag · WASD / arrows</dd><dt>Rotate</dt><dd>right-drag · Q / E</dd><dt>Zoom</dt><dd>wheel · pinch</dd><dt>Select / place</dt><dd>click</dd><dt>Rotate item</dt><dd>R · ↻ Rotate</dd><dt>Several in a row</dt><dd>+ / − while placing floor-standing or benchtop kit (or − ×1 + in the bar): one click places them all, side by side</dd><dt>Cancel</dt><dd>Esc · right-click · ✕ Done</dd><dt>Sell selected</dt><dd>Delete</dd><dt>Speed</dt><dd>Space · 1–4</dd><dt>Panels</dt><dd>O orders · U queue · H staff · F finances · B sequencers</dd></div>
+      <div class="kv"><dt>Pan</dt><dd>left-drag · WASD / arrows</dd><dt>Rotate</dt><dd>right-drag · Q / E</dd><dt>Zoom</dt><dd>wheel · pinch</dd><dt>Select / place</dt><dd>click</dd><dt>Rotate item</dt><dd>R · ↻ Rotate</dd><dt>Several in a row</dt><dd>+ / − while placing a sequencer, a multiomics instrument or floor-standing or benchtop kit (or − ×1 + in the bar): one click places them all, side by side; 2+ sequencers or multiomics instruments take 5% off, 4+ 10%, 8+ 20%</dd><dt>Cancel</dt><dd>Esc · right-click · ✕ Done</dd><dt>Sell selected</dt><dd>Delete</dd><dt>Speed</dt><dd>Space · 1–4</dd><dt>Panels</dt><dd>O orders · U queue · H staff · F finances · B sequencers</dd></div>
       <h3>Tablets & touch screens</h3>
-      <div class="kv"><dt>Tap</dt><dd>select an instrument or person (left click)</dd><dt>Press &amp; hold, release</dt><dd>like right-click / Esc: stop placing, moving or selling and select what is under your finger, then use ↻ Rotate · ✥ Move · Sell in its panel</dd><dt>Placing</dt><dd>tap a spot to preview, tap it again or press ✓ Place; ↻ Rotate and ✕ Done are in the bar at the bottom, and for floor-standing or benchtop kit − ×1 + sets how many to place in a row</dd><dt>Camera</dt><dd>one finger pans, two fingers pinch to zoom and twist to rotate</dd></div>
+      <div class="kv"><dt>Tap</dt><dd>select an instrument or person (left click)</dd><dt>Press &amp; hold, release</dt><dd>like right-click / Esc: stop placing, moving or selling and select what is under your finger, then use ↻ Rotate · ✥ Move · Sell in its panel</dd><dt>Placing</dt><dd>tap a spot to preview, tap it again or press ✓ Place; ↻ Rotate and ✕ Done are in the bar at the bottom, and for sequencers, multiomics instruments and floor-standing or benchtop kit − ×1 + sets how many to place in a row (several sequencers or multiomics instruments bought together cost less)</dd><dt>Camera</dt><dd>one finger pans, two fingers pinch to zoom and twist to rotate</dd></div>
       <h3>About the data</h3>
       <p class="small">${NGS_DATA.instruments.length} instruments and ${NGS_DATA.instruments.reduce((a, d) => a + d.kits.length, 0)} kit configurations are built from worksheet <b>T</b> of <i>${esc(NGS_DATA.meta.source)}</i> (built ${NGS_DATA.meta.built}). Each row's name reads <i>instrument - run type</i>: the part before the dash says which instrument runs it, and an upgraded model (e.g. NextSeq 2000) also runs every kit of the model it upgrades (NextSeq 1000). The ${NGS_DATA.meta.historical || 0} older instruments come from its <b>Historical</b> sheet (release and last years, launch prices; reagent costs are game estimates). Photos come from its <b>Images</b> sheet, and the ${(NGS_DATA.multiomics || []).length} multiomics platforms (${(NGS_DATA.multiomics || []).reduce((a, p) => a + p.assays.length, 0)} assays) from worksheet <b>${MULTI_TABLE_NAME}</b> of <i>${esc(NGS_DATA.meta.multiomicsSource || 'the multiomics spreadsheet')}</i> and its own Images sheet. The ${(NGS_DATA.labkit || []).length} library-prep, QC and fragmentation instruments and kits in 🧪 Lab kit from its <b>NGSLibraryPrep</b> sheet. Values marked <span class="tag est">est.</span> were missing from the sheet and are game estimates, as are power draws, staff, order prices and lab costs. This is a game, not a quote! 😉</p>
       <h3>About the author</h3>
@@ -9437,7 +9483,7 @@ function labKitPanel() {
     const est = kit ? d.priceEst : d.sheet?.priceEst;
     if (est && !L.est) return false;
     if (equipPrice(d) > maxPrice) return false;
-    if (L.afford && equipPrice(d) > S.money) return false;
+    if (L.afford && !canAfford(equipPrice(d))) return false;
     if (tab === 'automation' && (L.minSpeed > 0 || L.maxHandsOn < 100) && (d.role !== 'prep' || d.speed < L.minSpeed || (d.handsOn ?? 1) * 100 > L.maxHandsOn)) return false;
     if (tab === 'qc' && L.maxFail < 100 && (d.role !== 'qc' || d.qcFactor * 100 > L.maxFail)) return false;
     return true;
@@ -9478,14 +9524,14 @@ function labKitPanel() {
     const range = labSheetPrice(x);
     if (kit) {
       const have = !!S.kits[key];
-      return `<div class="card kit ${have || S.money >= equipPrice(d) ? '' : 'cant'}"><div class="pic"><span class="emoji">${d.icon}</span></div><div class="body">
+      return `<div class="card kit ${have || canAfford(equipPrice(d)) ? '' : 'cant'}"><div class="pic"><span class="emoji">${d.icon}</span></div><div class="body">
         <div class="name">${esc(d.name)}</div><div class="vendor"><span class="vendor-dot" style="background:${vendorAccent(d.vendor)}"></span>${esc(d.vendor)}</div>
         <div class="chips"><span class="tag">${esc(LIB_LABEL[d.boost?.on || 'all'])}</span>${est}</div>
         <div class="spec">${esc(eff.short)}</div>
-        <div class="price"><span>${fmtMoney(equipPrice(d))}</span>${have ? '<span class="tag good">✓ stocked</span>' : `<button class="btn sm mint" data-act="kit-buy" data-key="${esc(key)}" ${S.money < equipPrice(d) ? 'disabled' : ''}>Stock</button>`}</div></div></div>`;
+        <div class="price"><span>${fmtMoney(equipPrice(d))}</span>${have ? '<span class="tag good">✓ stocked</span>' : `<button class="btn sm mint" data-act="kit-buy" data-key="${esc(key)}" ${!canAfford(equipPrice(d)) ? 'disabled' : ''}>Stock</button>`}</div></div></div>`;
     }
     const formTxt = d.form === 'bench' ? 'benchtop' : d.form === 'wall' ? 'wall' : 'floor';
-    return `<div class="card ${S.money >= equipPrice(d) ? '' : 'cant'}" data-act="buy-equip" data-key="${key}" title="Click to place · Specs for details">
+    return `<div class="card ${canAfford(equipPrice(d)) ? '' : 'cant'}" data-act="buy-equip" data-key="${key}" title="Click to place · Specs for details">
       <div class="pic">${picHtml('equip', key)}${x?.status === 'discontinued' ? '<span class="flag"><span class="tag bad">discontinued</span></span>' : ''}</div>
       <div class="body"><div class="name">${d.sheet ? '' : d.icon + ' '}${esc(d.name)}</div>
       ${d.vendor ? `<div class="vendor"><span class="vendor-dot" style="background:${vendorAccent(d.vendor)}"></span>${esc(d.vendor)}</div>` : ''}
@@ -9519,9 +9565,11 @@ function xPic(p) {
 const xTagText = p => [...new Set(p.assays.flatMap(a => a.tags))].map(t => X_TAGS[t]).join(' · ');
 function xBuyButton(p, big = false) {
   const price = xPrice(p), cls = big ? 'btn mint grow' : 'btn sm mint';
-  if (p.kind === 'kit') return xOwned(p) ? '<span class="tag good">✓ adopted</span>' : `<button class="${cls}" data-act="x-adopt" data-key="${p.id}" ${S.money < price ? 'disabled' : ''}>Adopt · ${fmtMoney(price)}</button>`;
-  return `<button class="${cls}" data-act="${p.kind === 'inst' ? 'buy-inst' : 'buy-equip'}" data-key="x_${p.id}" ${S.money < price ? 'disabled' : ''}>${big ? 'Buy & place · ' : ''}${fmtMoney(price)}</button>`;
+  if (p.kind === 'kit') return xOwned(p) ? '<span class="tag good">✓ adopted</span>' : `<button class="${cls}" data-act="x-adopt" data-key="${p.id}" ${!canAfford(price) ? 'disabled' : ''}>Adopt · ${fmtMoney(price)}</button>`;
+  return `<button class="${cls}" data-act="${p.kind === 'inst' ? 'buy-inst' : 'buy-equip'}" data-key="x_${p.id}" ${!canAfford(price) ? 'disabled' : ''}>${big ? 'Buy & place · ' : ''}${fmtMoney(price)}</button>`;
 }
+// Sequencers and multiomics instruments: several at once, in a row, with a volume discount (BULK_OFF, 10_state.js)
+const bulkNote = () => `<p class="tiny muted mt">🛒 Several at once: set how many with − / + while placing and they go down side by side in a row. Bought together, ${BULK_OFF.slice().reverse().map(([m, f]) => `${m} or more take ${Math.round(f * 100)}% off`).join(', ')}.</p>`;
 function multiomicsPanel() {
   const tab = curTab('multiomics', 'station');
   const all = Object.values(XPLAT).filter(p => xOnSale(p));
@@ -9536,7 +9584,7 @@ function multiomicsPanel() {
     const from = Math.min(...p.assays.filter(a => a.year <= gameYear()).map(a => a.cost)) * priceLevel();
     const est = p.priceEst || p.assays.some(a => a.est.length) ? '<span class="tag est" title="Some values are game estimates">est.</span>' : '';
     const clickAct = p.kind === 'kit' ? 'info-xplat' : p.kind === 'inst' ? 'buy-inst' : 'buy-equip';
-    return `<div class="card ${p.kind === 'kit' || S.money >= xPrice(p) ? '' : 'cant'}" data-act="${clickAct}" data-key="${p.kind === 'kit' ? p.id : 'x_' + p.id}" title="${p.kind === 'kit' ? 'Specs' : 'Click to place · Specs for details'}">
+    return `<div class="card ${p.kind === 'kit' || canAfford(xPrice(p)) ? '' : 'cant'}" data-act="${clickAct}" data-key="${p.kind === 'kit' ? p.id : 'x_' + p.id}" title="${p.kind === 'kit' ? 'Specs' : 'Click to place · Specs for details'}">
       <div class="pic">${xPic(p)}<span class="flag">${st !== 'available' ? `<span class="tag ${st === 'discontinued' ? 'bad' : st === 'new' ? 'good' : 'warn'}">${st}</span>` : ''}</span></div>
       <div class="body"><div class="name">${esc(p.name)}</div>
         <div class="vendor"><span class="vendor-dot" style="background:${vendorAccent(p.vendor)}"></span>${esc(p.vendor)}<span class="muted"> · ${p.year}</span></div>
@@ -9544,7 +9592,7 @@ function multiomicsPanel() {
         <div class="spec">${esc(xTagText(p))}<br>${p.assays.length} assay${p.assays.length > 1 ? 's' : ''} · from ${fmtUnitCost(from)}/${xUnit(p)}</div>
         <div class="price"><span>${p.kind === 'kit' ? '' : fmtMoney(xPrice(p))}</span>${p.kind === 'kit' ? xBuyButton(p) : ''}<button class="btn sm ghost" data-act="info-xplat" data-key="${p.id}" title="Specs & assays">Specs</button></div></div></div>`;
   }).join('');
-  const body = `<div class="okbox">💠 <b>NGS+X</b> = next-generation sequencing (NGS) + multiomics (X). ${X_KINDS[tab].desc}</div>
+  const body = `<div class="okbox">💠 <b>NGS+X</b> = next-generation sequencing (NGS) + multiomics (X). ${X_KINDS[tab].desc}</div>${tab === 'kit' ? '' : bulkNote()}
     <div class="chips mt">${chips}<span class="grow"></span><span class="small muted">${list.length} platform${list.length === 1 ? '' : 's'}</span></div>
     <div class="cards mt">${cards || `<p class="muted">Nothing like this on the market in ${gameYear()}.</p>`}</div>
     <p class="tiny muted mt">From worksheet “${esc(MULTI_TABLE_NAME)}” of the ${esc(NGS_DATA.meta.multiomicsSource || 'multiomics spreadsheet')}: platforms, machine prices, sizes, cells per run and reagent costs where it gives them. Release years, X-step times and the reagent costs it lacks are game estimates (est.).</p>`;
@@ -9598,7 +9646,7 @@ function inspectShopEquip(key) {
   const link = u => u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u.replace(/^https?:\/\/(www\.)?/, '').split(/[/?#]/)[0])}</a>` : '—';
   return inspHead(esc(d.name), esc(d.vendor || '')) + `<div class="panel-body">
     <div class="photo">${picHtml('equip', key)}</div>
-    <div class="row mt"><button class="btn mint grow" data-act="buy-equip" data-key="${key}" ${S.money < equipPrice(d) ? 'disabled' : ''}>Buy & place · ${fmtMoney(equipPrice(d))}</button></div>
+    <div class="row mt"><button class="btn mint grow" data-act="buy-equip" data-key="${key}" ${!canAfford(equipPrice(d)) ? 'disabled' : ''}>Buy & place · ${fmtMoney(equipPrice(d))}</button></div>
     <div class="okbox mt">${esc(eff.long)}</div>
     <div class="kv mt"><dt>Type</dt><dd>${LAB_KINDS[d.kind]?.icon || ''} ${esc(LAB_KINDS[d.kind]?.name || '—')}</dd>
       <dt>Sheet section</dt><dd>${esc(x.section || '—')}</dd>
@@ -9613,7 +9661,7 @@ function inspectShopEquip(key) {
 
 function equipCatalog(cat, intro, introIsHtml = false) {
   const items = Object.entries(EQUIP).filter(([k, d]) => d.cat === cat);
-  const cards = items.map(([k, d]) => `<div class="card ${S.money >= equipPrice(d) ? '' : 'cant'}" data-act="buy-equip" data-key="${k}">
+  const cards = items.map(([k, d]) => `<div class="card ${canAfford(equipPrice(d)) ? '' : 'cant'}" data-act="buy-equip" data-key="${k}">
       <div class="pic">${picHtml('equip', k)}</div>
       <div class="body"><div class="name">${d.icon} ${esc(d.name)}</div>
       <div class="chips"><span class="tag ${d.form === 'bench' ? 'bench' : 'floor'}">${d.form === 'bench' ? 'benchtop' : d.form === 'wall' ? 'wall' : 'floor'}</span>${d.power ? `<span class="tag">${d.power} kW</span>` : ''}</div>
@@ -10151,7 +10199,7 @@ function inspectShop(key) {
   if (!def) return null;
   return inspHead(esc(def.name), esc(def.vendor)) + `<div class="panel-body">
     <div class="photo">${picHtml('inst', key)}</div>${photoNote(def)}
-    <div class="row mt"><button class="btn mint grow" data-act="buy-inst" data-key="${key}" ${S.money < instPrice(def) ? 'disabled' : ''}>Buy & place · ${fmtMoney(instPrice(def))}</button></div>
+    <div class="row mt"><button class="btn mint grow" data-act="buy-inst" data-key="${key}" ${!canAfford(instPrice(def)) ? 'disabled' : ''}>Buy & place · ${fmtMoney(instPrice(def))}</button></div>
     ${instSpecs(def)}<h3>Kits (per flowcell / position)</h3>${kitTable(def)}
     <p class="tiny muted">Hover a kit to see its source row in worksheet ${def.histOnly ? 'Historical' : 'T'}.</p></div>`;
 }
@@ -10549,7 +10597,7 @@ function onClick(e) {
     case 'hold': if (o) { o.hold = !o.hold; refreshAll(); } break;
     case 'upgrade-power': res(upgradePower(), ['⚡', `Electrical supply upgraded to ${S.lab.powerCap + 0} kW.`]); break;
     case 'difficulty': applyDifficulty(a.dataset.d); break;
-    case 'toggle': S.settings[a.dataset.key] = !S.settings[a.dataset.key]; if (a.dataset.key === 'autoSocket' && S.settings.autoSocket) plugAllWithSockets(); if (a.dataset.key === 'labels' && !S.settings.labels) for (const el of R.labels.values()) el.style.display = 'none'; renderPanel(); break;
+    case 'toggle': S.settings[a.dataset.key] = !S.settings[a.dataset.key]; if (a.dataset.key === 'autoSocket' && S.settings.autoSocket) plugAllWithSockets(); if (a.dataset.key === 'labels' && !S.settings.labels) for (const el of R.labels.values()) el.style.display = 'none'; if (a.dataset.key === 'infMoney') { S.debtMonths = 0; refreshAll(); } else renderPanel(); break;
     case 'save': saveGame(); break;
     case 'export': exportSave(); break;
     case 'reset-cam': frameCamera(); break;
@@ -11790,7 +11838,7 @@ function itemName(kind, key) { return kind === 'inst' ? INST[key].vendor + ' ' +
 function itemPrice(kind, key) { return kind === 'inst' ? instPrice(INST[key]) : equipPrice(EQUIP[key]); }
 function startBuild(kind, key) {
   const price = itemPrice(kind, key);
-  if (S.money < price) { notify('💸', `${itemName(kind, key)} costs ${fmtMoney(price)} — you have ${fmtMoney(S.money)}. Borrow in 💰 Finances?`, 'warn', null, () => openPanel('finance')); sfx('error'); return; }
+  if (!canAfford(price)) { notify('💸', `${itemName(kind, key)} costs ${fmtMoney(price)} — you have ${fmtMoney(S.money)}. Borrow in 💰 Finances?`, 'warn', null, () => openPanel('finance')); sfx('error'); return; }
   setMode('build');
   UI.build = { kind, key, rot: UI.lastRot || 0, n: 1 };
   setGhost(UI.build); hideGhost();
@@ -11798,7 +11846,8 @@ function startBuild(kind, key) {
   if (window.innerWidth < 860) closePanel();
   sfx('click');
 }
-// A row: floor-standing and benchtop lab kit can be placed several at a time, side by side (− / + in the hint bar)
+// A row: sequencers, multiomics instruments and floor-standing or benchtop lab kit can be placed several at a time,
+// side by side (− / + in the hint bar); several sequencers or multiomics instruments bought together cost less (bulkOff)
 const ROW_MAX = 20;
 const buildN = () => (UI.mode === 'build' && UI.build && canRow(UI.build.kind, UI.build.key) ? UI.build.n || 1 : 1);
 function setBuildN(n) {
@@ -11818,8 +11867,13 @@ function buildHint(reason = '') {
   const row = UI.mode === 'build' && canRow(kind, key), n = buildN();
   const how = TOUCH.active ? 'Tap a spot to preview, tap it again or ✓ to place · press &amp; hold to cancel' : `Click to place · <b>R</b> rotate${row ? ' · <b>+</b> <b>−</b> how many in a row' : ''} · <b>Esc</b> or right-click to stop`;
   const canPlaceNow = TOUCH.active && UI.ghostTgt && UI.ghostOk;
-  const qty = row ? `<span class="hint-qty" title="How many to place in a row, side by side${TOUCH.active ? '' : ' (+ and − keys)'}"><button class="btn sm ghost" data-act="mode-fewer" aria-label="One fewer" ${n <= 1 ? 'disabled' : ''}>−</button><span class="hint-n">×${n}</span><button class="btn sm ghost" data-act="mode-more" aria-label="One more" ${n >= ROW_MAX ? 'disabled' : ''}>+</button></span>` : '';
-  hint(`${verb} <b>${n > 1 ? n + ' × ' : ''}${esc(itemName(kind, key))}</b>${UI.mode === 'build' ? ' · ' + fmtMoney(itemPrice(kind, key) * n) : ''}${where}${reason ? ` · <span class="bad">${esc(reason)}</span>` : ''}<span class="hint-how">${how}</span>`,
+  const bulk = row && bulkItem(kind, key), off = bulk ? bulkOff(kind, key, n) : 0;
+  const tiers = BULK_OFF.slice().reverse().map(([m, f]) => `${m}+ ${Math.round(f * 100)}%`).join(', ');
+  const next = bulk ? BULK_OFF.slice().reverse().find(([m]) => m > n) : null;
+  const qty = row ? `<span class="hint-qty" title="How many to place in a row, side by side${TOUCH.active ? '' : ' (+ and − keys)'}${bulk ? `. Volume discount: ${tiers} off` : ''}"><button class="btn sm ghost" data-act="mode-fewer" aria-label="One fewer" ${n <= 1 ? 'disabled' : ''}>−</button><span class="hint-n">×${n}</span><button class="btn sm ghost" data-act="mode-more" aria-label="One more" ${n >= ROW_MAX ? 'disabled' : ''}>+</button></span>` : '';
+  const disc = off ? ` <span class="hint-off">−${Math.round(off * 100)}%</span>` : '';
+  const nextTxt = next ? `<span class="hint-next"> · ${next[0]} or more: ${Math.round(next[1] * 100)}% off</span>` : '';
+  hint(`${verb} <b>${n > 1 ? n + ' × ' : ''}${esc(itemName(kind, key))}</b>${UI.mode === 'build' ? ' · ' + fmtMoney(Math.round(itemPrice(kind, key) * (1 - off)) * n) + disc : ''}${where}${nextTxt}${reason ? ` · <span class="bad">${esc(reason)}</span>` : ''}<span class="hint-how">${how}</span>`,
     [...(row ? [qty] : []), ...(canPlaceNow ? ['rotate', 'place', 'done'] : ['rotate', 'done'])]);
 }
 function startMove(o) {
@@ -11865,13 +11919,13 @@ function updateBuildGhost() {
   const { kind, key } = UI.build, n = buildN();
   const spots = n > 1 ? rowSpots(kind, key, tgt.cx, tgt.cz, tgt.rot, n) : null;
   const price = spots ? rowPrice(kind, key, spots) : itemPrice(kind, key);
-  const k = [tgt.cx, tgt.cz, tgt.rot, tgt.wall, n, OCC.version, S.money >= price].join(',');
+  const k = [tgt.cx, tgt.cz, tgt.rot, tgt.wall, n, OCC.version, canAfford(price)].join(',');
   if (k !== UI.ghostKey) {
     UI.ghostKey = k;
     const chk = spots ? canPlace(kind, key, spots[0].cx, spots[0].cz, tgt.rot, null, UI.moving, spots.slice(1))
       : canPlace(kind, key, tgt.cx, tgt.cz, tgt.rot, tgt.wall, UI.moving);
     let ok = chk.ok, reason = chk.reason || '';
-    if (ok && UI.mode === 'build' && S.money < price) { ok = false; reason = spots ? `${n} cost ${fmtMoney(price)}` : 'Not enough money'; }
+    if (ok && UI.mode === 'build' && !canAfford(price)) { ok = false; reason = spots ? `${n} cost ${fmtMoney(price)}` : 'Not enough money'; }
     UI.ghostOk = ok; UI.ghostTgt = tgt;
     buildHint(ok ? '' : reason);
   }
@@ -11903,7 +11957,7 @@ function handleWorldClick(x, y, shift) {
       UI.ghostKey = '';
       checkAchievements();
       if (UI.build.kind === 'inst' && !shift) { setMode('select'); select({ type: 'obj', id: r.obj.id }); }
-      else if (S.money < itemPrice(UI.build.kind, UI.build.key)) setMode('select');
+      else if (!canAfford(itemPrice(UI.build.kind, UI.build.key))) setMode('select');
       refreshAll();
     } else {
       const o = S.objects[UI.moving];
@@ -12217,7 +12271,7 @@ function init() {
 // Small console/debug handle (also used by automated tests).
 window.NGS = {
   get S() { return S; }, simulate, placeObject, acceptOrder, assignOrder, hireCandidate, plugIn, kitOptions, bestAssignment,
-  expandLab, canPlace, rowSpots, placeRow, footprintOf, removeObject, openPanel, setSpeed, startNewGame, NEWGAME, generateOrder, select, markDirty, focusOn,
+  expandLab, canPlace, rowSpots, placeRow, footprintOf, bulkOff, startBuild, inviteState, removeObject, openPanel, setSpeed, startNewGame, NEWGAME, generateOrder, select, markDirty, focusOn,
   frames(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) frame(dt); },
   get R() { return R; }, get UI() { return UI; }, SIMV, openSimMode, HISTV, openHistory, closeHistory, histGo, histSlides, HSHARE, TOUCH, longPress, cancelMode, thumbnail, INST, pickAt, loadState, EQUIP, KITS, stockKit, labBoost,
   isAvailableInShop, instPrice, instStatus, typesIn, typeAt, priceLevel, payLevel, rentRate, elecRate, salaryOf, equipPrice, goalNow, netWorth, availableCredit,
