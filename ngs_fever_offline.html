@@ -985,7 +985,7 @@ const WALL_H = 2.7;
 const WALK_SPEED = 14;     // metres per game hour (includes grabbing gloves & reagents)
 const SAVE_KEY = 'ngsfever.save.v1';
 const SPEEDS = [0, 1, 3, 10, 40];
-const MAX_LAB_CELLS = 90;  // per side (45 m)
+const MAX_LAB_CELLS = 180; // per side (90 m)
 
 // Dx (in vitro diagnostic) versions of sequencers, for the clinical suite (see 23_clinical.js). The spreadsheet's Dx
 // column names them; each is the research model's hardware sold at DX_PRICE× with IVD reagent kits at DX_REAGENT×,
@@ -3937,25 +3937,25 @@ function simulate(dtH) {
 }
 
 // ======================= lab expansion & loans =======================
-const EXPAND_CELLS = 4;          // 2 m strips
+const EXPAND_CELLS = 4;          // 2 m strips; the last one may be narrower so the lab ends at exactly MAX_LAB_CELLS
 const BUILD_COST_M2 = 900;       // fit-out cost per m²
 function expandInfo(side) {
   const L = S.lab;
   const along = side === 'N' || side === 'S' ? L.w : L.h;
   const across = side === 'N' || side === 'S' ? L.h : L.w;
-  const m2 = along * EXPAND_CELLS * GRID * GRID;
-  const ok = across + EXPAND_CELLS <= MAX_LAB_CELLS;
-  return { m2, cost: Math.round(m2 * BUILD_COST_M2 * priceLevel()), rentDelta: m2 * rentRate(), ok };
+  const n = clamp(MAX_LAB_CELLS - across, 0, EXPAND_CELLS);
+  const m2 = along * n * GRID * GRID;
+  return { m2, n, cost: Math.round(m2 * BUILD_COST_M2 * priceLevel()), rentDelta: m2 * rentRate(), ok: n > 0 };
 }
 function expandLab(side) {
   const info = expandInfo(side);
   if (!info.ok) return { ok: false, reason: 'The lab cannot grow any further this way' };
   if (!canAfford(info.cost)) return { ok: false, reason: 'Not enough money' };
-  const L = S.lab;
-  if (side === 'N') { L.z0 -= EXPAND_CELLS; L.h += EXPAND_CELLS; if (L.door.side === 'E' || L.door.side === 'W') L.door.off += EXPAND_CELLS; }
-  if (side === 'S') L.h += EXPAND_CELLS;
-  if (side === 'W') { L.x0 -= EXPAND_CELLS; L.w += EXPAND_CELLS; if (L.door.side === 'N' || L.door.side === 'S') L.door.off += EXPAND_CELLS; }
-  if (side === 'E') L.w += EXPAND_CELLS;
+  const L = S.lab, n = info.n;
+  if (side === 'N') { L.z0 -= n; L.h += n; if (L.door.side === 'E' || L.door.side === 'W') L.door.off += n; }
+  if (side === 'S') L.h += n;
+  if (side === 'W') { L.x0 -= n; L.w += n; if (L.door.side === 'N' || L.door.side === 'S') L.door.off += n; }
+  if (side === 'E') L.w += n;
   addMoney(-info.cost, 'construction');
   rebuildOcc();
   checkAchievements();
@@ -7717,8 +7717,8 @@ function buildOutdoor() {
     ctx.fillStyle = '#9ed27c'; ctx.fillRect(0, 0, w, h);
     for (let i = 0; i < 900; i++) { ctx.fillStyle = Math.random() < 0.5 ? '#93c972' : '#a9da88'; ctx.fillRect(Math.random() * w, Math.random() * h, 3, 3); }
     for (let i = 0; i < 25; i++) { ctx.fillStyle = ['#ffffff', '#ffe066', '#ff9eb5'][i % 3]; ctx.beginPath(); ctx.arc(Math.random() * w, Math.random() * h, 2.2, 0, 7); ctx.fill(); }
-  }, [80, 80]);
-  const ground = mesh(new THREE.PlaneGeometry(500, 500), new THREE.MeshStandardMaterial({ map: grass, roughness: 1 }), false);
+  }, [160, 160]);
+  const ground = mesh(new THREE.PlaneGeometry(1000, 1000), new THREE.MeshStandardMaterial({ map: grass, roughness: 1 }), false);
   ground.rotation.x = -Math.PI / 2; ground.position.y = -0.03; ground.receiveShadow = true;
   R.outdoor.add(ground);
   // road
@@ -7726,15 +7726,15 @@ function buildOutdoor() {
     ctx.fillStyle = '#5f6b78'; ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = '#ffffff'; for (let x = 0; x < w; x += 64) ctx.fillRect(x + 8, h / 2 - 2, 34, 4);
     ctx.fillStyle = '#d9dde2'; ctx.fillRect(0, 0, w, 5); ctx.fillRect(0, h - 5, w, 5);
-  }, [60, 1]);
-  R.road = mesh(new THREE.PlaneGeometry(500, 6.5), new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.9 }), false);
+  }, [120, 1]);
+  R.road = mesh(new THREE.PlaneGeometry(1000, 6.5), new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.9 }), false);
   R.road.rotation.x = -Math.PI / 2; R.road.position.y = -0.015; R.road.receiveShadow = true;
   R.outdoor.add(R.road);
   R.walkway = mesh(new THREE.PlaneGeometry(1.6, 1), mat('#e9e2d4', { rough: 1 }), false);
   R.walkway.rotation.x = -Math.PI / 2; R.walkway.position.y = -0.012; R.walkway.receiveShadow = true;
   R.outdoor.add(R.walkway);
-  // trees
-  for (let i = 0; i < 110; i++) {
+  // trees: 110 round the starting lab, then a sparser ring further out so a 90 m lab still sits in the country
+  for (let i = 0; i < 350; i++) {
     const t = new THREE.Group();
     const s = rand(0.8, 1.5);
     t.add(at(cyl(0.12 * s, 0.16 * s, 1.2 * s, '#8d6748', 8), 0, 0.6 * s, 0));
@@ -7743,15 +7743,17 @@ function buildOutdoor() {
     if (kind < 0.5) { t.add(at(sph(0.9 * s, leaf, undefined, 12), 0, 1.7 * s, 0)); t.add(at(sph(0.6 * s, shade(leaf, 0.1), undefined, 10), 0.4 * s, 2.2 * s, 0.2 * s)); }
     else { const cone = mesh(geo('treecone', () => new THREE.ConeGeometry(0.9, 2.2, 10)), mat(shade(leaf, -0.1))); cone.scale.setScalar(s); at(cone, 0, 2.1 * s, 0); t.add(cone); }
     let x, z;
-    do { x = rand(-75, 85); z = rand(-70, 80); } while (Math.abs(x - 6) < 30 && Math.abs(z - 4) < 26);
+    if (i < 110) do { x = rand(-75, 85); z = rand(-70, 80); } while (Math.abs(x - 6) < 30 && Math.abs(z - 4) < 26);
+    else do { x = rand(-165, 175); z = rand(-160, 170); } while (x > -75 && x < 85 && z > -70 && z < 80);
     t.position.set(x, 0, z); t.rotation.y = rand(0, 6);
     R.trees.push(t);
   }
   R.treeGroup = new THREE.Group(); R.outdoor.add(R.treeGroup);
-  // clouds
+  // clouds: their own material, faded out once the camera climbs above them (a zoomed-out big lab stays in view)
+  R.cloudMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, metalness: 0.05, transparent: true });
   for (let i = 0; i < 10; i++) {
     const c = new THREE.Group();
-    for (let k = 0; k < 5; k++) { const p = sph(rand(1.4, 2.6), mat('#ffffff', { rough: 1 }), undefined, 12); p.castShadow = false; p.position.set(k * 1.6 - 3, rand(-0.3, 0.6), rand(-1, 1)); p.scale.y = 0.7; c.add(p); }
+    for (let k = 0; k < 5; k++) { const p = sph(rand(1.4, 2.6), R.cloudMat, undefined, 12); p.castShadow = false; p.position.set(k * 1.6 - 3, rand(-0.3, 0.6), rand(-1, 1)); p.scale.y = 0.7; c.add(p); }
     c.position.set(rand(-90, 90), rand(22, 30), rand(-60, 40));
     c.userData.v = rand(0.3, 0.8);
     mergeStatic(c);
@@ -7782,7 +7784,7 @@ function buildOutdoor() {
   R.van = { g: van, active: false, x: -90, pause: 0 };
   R.outdoor.add(van);
 }
-function vanTrip() { if (!R.van.active) { R.van.active = true; R.van.x = -90; R.van.pause = 0; R.van.g.visible = true; } }
+function vanTrip() { if (!R.van.active) { R.van.active = true; R.van.x = Math.min(-90, S.lab.x0 * GRID - 40); R.van.pause = 0; R.van.g.visible = true; } }
 
 // ---------- lab shell ----------
 function labSig() { const L = S.lab; return [L.x0, L.z0, L.w, L.h, L.door.side, L.door.off, L.clin ? L.clin.x + ':' + L.clin.dz : ''].join(','); }
@@ -7837,8 +7839,8 @@ function rebuildLab() {
   R.treeGroup.traverse(o => { if (o.isMesh && o.geometry && !_geoCached(o.geometry)) o.geometry.dispose(); });
   R.treeGroup = forest; R.outdoor.add(forest);
   // shadows cover the lab
-  const sc = R.sun.shadow.camera, span = Math.max(W, H) / 2 + 8;
-  sc.left = -span; sc.right = span; sc.top = span; sc.bottom = -span; sc.near = 1; sc.far = 120; sc.updateProjectionMatrix();
+  const sc = R.sun.shadow.camera, span = Math.max(Math.max(W, H) / 2 + 8, Math.hypot(W, H) / 2 + 2);   // corners too, whatever the sun's angle
+  sc.left = -span; sc.right = span; sc.top = span; sc.bottom = -span; sc.near = 1; sc.far = Math.max(120, Math.max(W, H) * 1.5 + 60); sc.updateProjectionMatrix();
   R.sun.target.position.set(x0 + W / 2, 0, z0 + H / 2);
   const lh = Math.max(W, H) * 0.8 + 8;
   R.labLight.target.position.set(x0 + W / 2, 0, z0 + H / 2);
@@ -8009,6 +8011,10 @@ function clampTarget() {
   const c = labCenter(), L = S.lab, t = R.controls.target;
   const mx = L.w * GRID / 2 + 20, mz = L.h * GRID / 2 + 20;
   t.x = clamp(t.x, c.x - mx, c.x + mx); t.z = clamp(t.z, c.z - mz, c.z + mz); t.y = 0;
+  // zoom out far enough to see the whole lab, and push the fog back with the camera so a big lab stays clear
+  R.controls.maxDistance = Math.max(85, Math.max(L.w, L.h) * GRID * 1.6 + 15);
+  const d = R.camera.position.distanceTo(t);
+  R.scene.fog.near = Math.max(70, d + 5); R.scene.fog.far = Math.max(170, d + 110);
 }
 const _dayHemi = new THREE.Color('#e3f3ff');
 function updateDayNight() {
@@ -8021,7 +8027,8 @@ function updateDayNight() {
   const day = clamp(elev * 2.4 + 0.12, 0, 1);
   const c = labCenter();
   const az = lerp(-1.2, 1.2, clamp(f, 0, 1));
-  R.sun.position.set(c.x + Math.sin(az) * 30, Math.max(6, elev * 40), c.z + Math.cos(az) * 18 + 10);
+  const k = Math.max(1, Math.max(S.lab.w, S.lab.h) * GRID / 45);   // same direction, further off for a lab over 45 m
+  R.sun.position.set(c.x + Math.sin(az) * 30 * k, Math.max(6, elev * 40) * k, c.z + (Math.cos(az) * 18 + 10) * k);
   const cut = S.powerCut ? 0.35 : 1;
   R.sun.intensity = 2.3 * day;
   R.hemi.intensity = 0.16 + 0.89 * day;
@@ -8366,6 +8373,9 @@ function updateFx(dt) {
 }
 function updateOutdoor(dt) {
   for (const c of R.clouds) { c.position.x += c.userData.v * dt; if (c.position.x > 110) c.position.x = -110; }
+  const fade = clamp((50 - R.camera.position.y) / 16, 0, 1);
+  R.cloudMat.opacity = fade; R.cloudMat.depthWrite = fade > 0.99;
+  for (const c of R.clouds) c.visible = fade > 0;
   const v = R.van;
   if (v.active) {
     const di = doorInfo();
@@ -8377,7 +8387,7 @@ function updateOutdoor(dt) {
       if (prev < stopX - 3 && v.x >= stopX - 3 && !v.stopped) { v.pause = 1.4; v.stopped = true; }
     }
     v.g.position.set(v.x, 0, R.road.position.z - 1.5);
-    if (v.x > 95) { v.active = false; v.stopped = false; v.g.visible = false; }
+    if (v.x > Math.max(95, (S.lab.x0 + S.lab.w) * GRID + 40)) { v.active = false; v.stopped = false; v.g.visible = false; }
   }
 }
 
@@ -8573,10 +8583,9 @@ function previewExpand(side) {
   if (R.expandPreview) { R.scene.remove(R.expandPreview); R.expandPreview = null; }
   for (const g of R.handles.children) { g.userData.mat.emissiveIntensity = g.userData.expand === side ? 0.9 : 0.3; g.scale.setScalar(g.userData.expand === side ? 1.2 : 1); }
   if (!side) { if (R.expandTag) R.expandTag.style.display = 'none'; return; }
-  const L = S.lab, n = EXPAND_CELLS * GRID;
+  const L = S.lab, info = expandInfo(side), n = (info.n || EXPAND_CELLS) * GRID;
   const x0 = L.x0 * GRID, z0 = L.z0 * GRID, W = L.w * GRID, H = L.h * GRID;
   const r = { N: [x0, z0 - n, W, n], S: [x0, z0 + H, W, n], W: [x0 - n, z0, n, H], E: [x0 + W, z0, n, H] }[side];
-  const info = expandInfo(side);
   const m = new THREE.Mesh(new THREE.BoxGeometry(r[2], 0.06, r[3]), new THREE.MeshBasicMaterial({ color: info.ok && canAfford(info.cost) ? '#3ddc84' : '#ff5a5f', transparent: true, opacity: 0.45 }));
   m.position.set(r[0] + r[2] / 2, 0.03, r[1] + r[3] / 2);
   R.scene.add(m); R.expandPreview = m;
@@ -9413,7 +9422,7 @@ const PANELS = {
       <p>📜 <b>History mode</b> (📜 History, top right): the story of DNA sequencing from Sanger’s gels to today, one card per instrument in the spreadsheet’s Historical worksheet (photo, specs, why it mattered and a bit of trivia, written in its History_Facts worksheet) with illustrated moments in between: the Human Genome Project, the big acquisitions, 1000 Genomes, the first complete human genome. Beside the cards, a chart fills in as you go, a dashed line marking the card’s year: first the pre-NGS era, each Sanger sequencer over the years it was on sale, then each maker’s share of the market by year (worksheet “NGS Market Share Timeline”), with the card’s instrument drawn as a line; 📋 Table shows the numbers. ◀ ▶ or the arrow keys turn the cards, the timeline jumps to a year, ▶ Play (Space) turns them for you, and 🎮 Start a lab in … opens a new game in that year.</p>
       <p>🔬 <b>Simulation mode</b> (🔬 Simulate, top right): set up two labs side by side — sequencers, lab kit and staff — choose how many orders of each type arrive per month (✏️ edit an order type's samples, prices, reads and prep, remove it, or add your own), set volume deals on reagents (e.g. 50% off NovaSeq X Plus reagents for owning 5 or more), and run both on exactly the same orders for 1–24 months. An order type can have a <b>per-sample deadline</b>: its samples arrive in lots over the project, and each lot must be delivered within that many days of arriving (every day over costs a share of its price, on top of the project's own late penalty). You get the winner by net worth, a chart over time (pick a run to see every order taken ●, turned away ○ or late ▼ on the lines), what made the difference category by category, costs, orders turned away and how busy each sequencer was. Your game is paused meanwhile and is not changed.</p>
       <h3>Building</h3>
-      <p>Placement comes from the sheet's <i>Form Factor</i>: benchtop (and pocket-sized) instruments and kit sit on <b>lab benches</b>, which can be placed side by side for wide systems; floor-standing and room-scale ones go on the floor. Everything needs an access spot for staff. Then <b>plug in</b> 🔌 — wall sockets give 3 kW per plug, big sequencers need a 32 A high-power socket. With <b>Auto sockets</b> on (⚙️ Settings), anything that finds no free socket within reach gets one fitted on the nearest wall, paid for and plugged in. Watch your total supply in ⚡ Power. Out of space? 🏗️ <b>Expand</b> the lab (rent goes up).</p>
+      <p>Placement comes from the sheet's <i>Form Factor</i>: benchtop (and pocket-sized) instruments and kit sit on <b>lab benches</b>, which can be placed side by side for wide systems; floor-standing and room-scale ones go on the floor. Everything needs an access spot for staff. Then <b>plug in</b> 🔌 — wall sockets give 3 kW per plug, big sequencers need a 32 A high-power socket. With <b>Auto sockets</b> on (⚙️ Settings), anything that finds no free socket within reach gets one fitted on the nearest wall, paid for and plugged in. Watch your total supply in ⚡ Power. Out of space? 🏗️ <b>Expand</b> the lab, up to 90 m on each side (rent goes up).</p>
       <p>🧊 <b>Sample storage:</b> every active order keeps its samples in storage: the lab has shelf space for ${STORAGE_BASE}, a 4 °C fridge holds ${EQUIP.fridge.storage} more and a −80 °C freezer ${EQUIP.freezer.storage}. A gauge above each fridge and freezer shows how full it is, one cell per order: samples fill the shelves first, then the oldest unit, so the last gauge reaches 100% just as new orders start being turned away. Green has room, amber is ${Math.round(GAUGE.warnAt * 100)}% or more, red is full; buy another unit when the last one turns amber. A unit with no power holds nothing (grey).</p>
       <h3>Years & inflation</h3>
       <p>📅 A game starts on 1 January of any year from ${FIRST_YEAR} to ${LAST_YEAR} (this one began in <b>${S.startYear}</b>). The shop sells what was on the market that year: slab-gel and capillary Sanger sequencers from ${FIRST_YEAR}, 454, Solexa and SOLiD from the mid-2000s, then HiSeq, Ion Torrent, PacBio and today's instruments. Each 1 January brings the year's launches, each with a card (photo, specs, why it mattered and a bit of trivia; ◀ ▶ or the arrow keys flip through them, and ⚙️ Settings can turn them off), and instruments past their last year leave the shop (yours keep running). Customers ask for the sequencing of their day: Sanger reads, EST and BAC shotgun projects and Human Genome Project contracts in the 1990s; metagenomes, ChIP-seq and exomes as next-generation sequencing arrives; single-cell, long-read genomes and EM-seq later. Their prices fall as sequencing gets cheaper. Sanger projects are counted in reads and need a Sanger instrument. Sequencing was a smaller business before next-generation sequencing, so earlier starts have a smaller net-worth goal: ${Math.round(GOAL_ERA[0][1] * 100)}% of the usual in ${GOAL_ERA[0][0]}, the full goal from ${GOAL_ERA[GOAL_ERA.length - 1][0]}.</p>
@@ -12299,7 +12308,7 @@ function init() {
 // Small console/debug handle (also used by automated tests).
 window.NGS = {
   get S() { return S; }, simulate, placeObject, acceptOrder, assignOrder, hireCandidate, plugIn, kitOptions, bestAssignment,
-  expandLab, canPlace, rowSpots, placeRow, footprintOf, bulkOff, startBuild, inviteState, removeObject, openPanel, setSpeed, startNewGame, NEWGAME, generateOrder, select, markDirty, focusOn,
+  expandLab, expandInfo, frameCamera, canOpenSuite, canPlace, rowSpots, placeRow, footprintOf, bulkOff, startBuild, inviteState, removeObject, openPanel, setSpeed, startNewGame, NEWGAME, generateOrder, select, markDirty, focusOn,
   frames(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) frame(dt); },
   get R() { return R; }, get UI() { return UI; }, SIMV, openSimMode, HISTV, openHistory, closeHistory, histGo, histSlides, HSHARE, TOUCH, longPress, cancelMode, thumbnail, INST, pickAt, loadState, EQUIP, KITS, stockKit, labBoost,
   isAvailableInShop, instPrice, instStatus, typesIn, typeAt, priceLevel, payLevel, rentRate, elecRate, salaryOf, equipPrice, goalNow, netWorth, availableCredit,
