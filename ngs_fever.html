@@ -419,6 +419,37 @@ button:focus-visible, .chip:focus-visible, .card:focus-visible { outline: 3px so
 svg.gantt .gfold { cursor: pointer; }
 svg.gantt .gfold:hover > rect { fill: #e9e3ff; }
 .glegend i.foldkey { background: linear-gradient(90deg, #d5dceb, #2a78d6); }
+.glegend i.balkey { height: 2px; border-radius: 1px; background: #26354a; }
+svg.gantt .cashcol:hover .cashhit, svg.gantt rect.cashhit:hover { fill: rgba(38,53,74,0.07); }
+/* Finances: two columns at full width, the income & costs report and its accounts table */
+#panel.wide .fin-cols { display: grid; grid-template-columns: minmax(300px, 360px) minmax(0, 1fr); grid-template-areas: "side main" "run main"; grid-template-rows: auto 1fr; column-gap: 24px; align-items: start; }
+.fin-top { display: flex; align-items: center; gap: 10px; }
+.fin-top .chip { white-space: nowrap; }
+#panel.wide .fin-side { grid-area: side; }
+#panel.wide .fin-main { grid-area: main; min-width: 0; }
+#panel.wide .fin-run { grid-area: run; }
+#panel.wide canvas.chart { height: 210px; }
+.finrep { margin-top: 8px; min-height: 40px; }
+.finrep svg { display: block; }
+.finrep text.fax { font: 600 11px Nunito, sans-serif; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.finrep text.fax.cur { fill: var(--ink); font-weight: 800; }
+.finrep rect.fhit:hover { fill: rgba(38,53,74,0.06); }
+.finlegend { gap: 5px; }
+.finlegend .chip.lg { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); background: #fff; border-color: var(--line); font-weight: 700; }
+.finlegend .chip.lg i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.finlegend .chip.lg:not(.on) { color: var(--muted); opacity: 0.6; text-decoration: line-through; }
+.finlegend .chip.lg:not(.on) i { opacity: 0.35; }
+.finlegend .lgnet { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--ink); padding: 3px 6px; }
+.finlegend .lgnet i { width: 8px; height: 8px; border-radius: 50%; background: #26354a; box-shadow: 0 0 0 2px #fff; }
+.fin-table { overflow-x: auto; }
+table.t.fin td:first-child { white-space: nowrap; }
+table.t.fin tr.fhead td { font-weight: 800; background: var(--soft); }
+table.t.fin tr.ffam td { font-weight: 700; }
+table.t.fin tr.ffam td:first-child { padding-left: 10px; }
+table.t.fin tr.fcat td { color: var(--muted); font-size: 11px; }
+table.t.fin tr.fcat td:first-child { padding-left: 28px; }
+table.t.fin tr.fbal td { color: var(--muted); }
+table.t.fin i.sw { width: 9px; height: 9px; border-radius: 2px; display: inline-block; margin-right: 6px; vertical-align: 0; }
 .glegend i.sqstate { width: 9px; background: linear-gradient(#2a78d6 0 33%, #c9d4e2 33% 66%, #e34948 66%); border-radius: 2px; }
 body.has-wide #toasts { left: auto; right: 10px; }
 .ganttwrap { margin-top: 8px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; overflow-x: auto; }
@@ -1941,7 +1972,7 @@ function newGame(settings) {
     nextId: 1,
     staff: [], candidates: [],
     orders: [], runs: [], tasks: [], analysis: [],
-    ledger: {}, history: [],
+    ledger: {}, history: [], cash: [],
     stats: { gb: 0, delivered: 0, onTime: 0, late: 0, cancelled: 0, runs: 0, runsFailed: 0, genomes: 0, samples: 0, revenue: 0, vendors: [] },
     achievements: {},
     tutorialHidden: false,
@@ -2540,6 +2571,22 @@ function addMoney(amount, cat, key = null) {
   const k = key || monthKey(S.t);
   const m = S.ledger[k] || (S.ledger[k] = {});
   m[cat] = (m[cat] || 0) + amount;
+  logCash(amount, cat, key);
+}
+// The cash log behind the lab queue's cash-flow rows and the daily report: [hour, category, dollars], merged by hour and
+// category, kept for CASH_DAYS. A bill for a day or month that has just ended (key given) goes in that period's last hour.
+const CASH_DAYS = 35;
+function logCash(amount, cat, key) {
+  if (S.sim || !S.cash || !amount) return;
+  const h = Math.floor(key ? S.t - 1e-3 : S.t);
+  for (let i = S.cash.length - 1; i >= 0 && S.cash[i][0] === h; i--) if (S.cash[i][1] === cat) { S.cash[i][2] = Math.round(S.cash[i][2] + amount); return; }
+  S.cash.push([h, cat, Math.round(amount)]);
+}
+function pruneCash() {
+  const cut = Math.floor(S.t) - 24 * CASH_DAYS;
+  let i = 0;
+  while (i < S.cash.length && S.cash[i][0] < cut) i++;
+  if (i) S.cash.splice(0, i);
 }
 function availableCredit() { return Math.max(0, loanLimit() - S.loan); }
 // Infinite Money (⚙️ Settings): anything can be paid for, while the balance and the books still count every dollar
@@ -2586,6 +2633,7 @@ function loadState(obj) {
   }
   if (!S.kits) S.kits = {};
   if (!S.xkits) S.xkits = {};
+  if (!S.cash) S.cash = [];   // saves from before the cash log
   // saves from before the clinical suite: a research lab, leaning neither way
   if (S.lean === undefined) S.lean = 0;
   if (!S.deals) S.deals = [];
@@ -3937,6 +3985,7 @@ function onNewDay(prevT) {
   if (gameDate(S.t).getUTCDay() === 1) refreshCandidates();
   S.history.push({ t: S.t, money: Math.round(S.money), nw: Math.round(netWorth()) });
   if (S.history.length > 4000) S.history.splice(0, S.history.length - 4000);
+  if (S.cash) pruneCash();
   checkAchievements();
 }
 function monthlyBills(key) {
@@ -9125,9 +9174,10 @@ function renderPanel(reset = false) {
   const fn = PANELS[UI.panel];
   if (!fn) return;
   invalidateSchedule();
-  p.classList.toggle('wide', UI.panel === 'queue');
+  const wide = UI.panel === 'queue' || finWide();
+  p.classList.toggle('wide', wide);
   p.classList.toggle('narrow', UI.panel === 'queue' && QVIEW.narrow);
-  document.body.classList.toggle('has-wide', UI.panel === 'queue');
+  document.body.classList.toggle('has-wide', wide);
   UI.ganttHost = p;
   const wasHidden = p.classList.contains('hidden');
   if (UI.panel === 'queue') p.classList.remove('hidden');   // visible before the Gantt chart measures its width
@@ -9140,7 +9190,7 @@ function renderPanel(reset = false) {
   $('#ptip').classList.add('hidden');
   p.classList.remove('hidden');
   p.querySelector('.panel-body').scrollTop = scroll;
-  if (UI.panel === 'finance') drawFinanceChart();
+  if (UI.panel === 'finance') { drawFinanceChart(); drawFinanceReport(); }
 }
 // On wide screens the sequencing queue sits beside the customer orders, so you can see where a new order's runs
 // would go before picking its sequencer and kit.
@@ -9364,10 +9414,12 @@ const PANELS = {
       selBox = `<div class="qselbox"><div class="row wrap"><b>${esc(instName(S.objects[sel.instId]))}</b><span class="muted">${esc(kit.label)} · ${fmtData(runGb(sel), dataUnit(kit))} (${Math.round(runGb(sel) / kit.yieldGb * 100)}% full) · ${sel.held ? 'On hold' : RUN_STATUS[sel.status]}${isFinite(p.end) ? ' · conditioning ' + fmtWhen(p.cStart) + ', sequencing ' + fmtWhen(p.start) + ' → ' + fmtWhen(p.end) : ''}</span><span class="grow"></span>${queueActions(sel)}</div>
         <div class="row wrap mt">${ords.map(o => `<button class="btn sm ${o.rush ? 'pink' : 'ghost'}" data-act="rush" data-id="${o.id}">⚡ ${o.rush ? 'Rushed' : 'Rush'} · ${esc(customer(o)[1])} · due ${fmtWhen(o.due)}</button>`).join('') || '<span class="muted small">This run only carries cancelled work.</span>'}</div></div>`;
     }
+    const cashOn = cats.some(c => c.key === 'cash');
+    const cashKey = cashOn ? `<span><i style="background:${CASH_IN}"></i>Money in</span><span><i style="background:${CASH_OUT}"></i>Money out</span><span><i style="background:linear-gradient(90deg, ${mixHex('#ffffff', CASH_IN, 0.4)} 50%, ${mixHex('#ffffff', CASH_OUT, 0.4)} 50%)"></i>Forecast</span>${sq || cats.find(c => c.key === 'cash').folded ? '' : '<span><i class="balkey"></i>Balance (dashed: forecast)</span>'}` : '';
     const legend = sq ? `<div class="glegend"><span><i style="background:${PREP_COLOR.xstep}"></i>X step</span><span><i style="background:${PREP_COLOR.prep}"></i>Library prep</span><span><i style="background:${PREP_COLOR.qc}"></i>QC</span><span><i style="background:${PREP_COLOR.prep};opacity:.45"></i>Prep planned</span>
-      <span><i style="background:${SQ_RUN.running}"></i>Running</span><span><i style="background:${SQ_RUN.conditioning}"></i>Conditioning</span><span><i style="background:${SQ_RUN.queued}"></i>Loading</span><span><i style="background:${SQ_RUN.done}"></i>Awaiting unload</span><span><i style="background:#a9c8ef"></i>Planned</span><span><i style="background:#c3cad5"></i>Runs after prep</span><span><i style="background:#e34948"></i>Will be late</span><span><i class="sqstate"></i>Left square: its state now</span><span><i style="background:rgba(227,73,72,0.3)"></i>Broken (row)</span>${anyFold ? '<span><i class="foldkey"></i>Folded: darker = more busy</span>' : ''}</div>`
+      <span><i style="background:${SQ_RUN.running}"></i>Running</span><span><i style="background:${SQ_RUN.conditioning}"></i>Conditioning</span><span><i style="background:${SQ_RUN.queued}"></i>Loading</span><span><i style="background:${SQ_RUN.done}"></i>Awaiting unload</span><span><i style="background:#a9c8ef"></i>Planned</span><span><i style="background:#c3cad5"></i>Runs after prep</span><span><i style="background:#e34948"></i>Will be late</span><span><i class="sqstate"></i>Left square: its state now</span><span><i style="background:rgba(227,73,72,0.3)"></i>Broken (row)</span>${anyFold ? '<span><i class="foldkey"></i>Folded: darker = more busy</span>' : ''}${cashKey}</div>`
       : `<div class="glegend"><span><i style="background:${PREP_COLOR.xstep}"></i>X step</span><span><i style="background:${PREP_COLOR.prep}"></i>Library prep</span><span><i style="background:${PREP_COLOR.qc}"></i>QC</span><span><i class="walk"></i>Walk-away part</span>
-      <span><i style="background:#2a78d6"></i>Running</span><span><i class="cond"></i>Conditioning part</span><span><i style="background:#eb6834"></i>Loading</span><span><i style="background:#1baf7a"></i>Awaiting unload</span><span><i class="plan"></i>Planned</span><span><i class="after"></i>Runs after prep</span><span><i class="late"></i>Will be late</span><span>▼ Deadline</span><span><i style="background:#f1f3f7"></i>Staff off</span>${anyFold ? '<span><i class="foldkey"></i>Folded: darker = more busy</span>' : ''}</div>`;
+      <span><i style="background:#2a78d6"></i>Running</span><span><i class="cond"></i>Conditioning part</span><span><i style="background:#eb6834"></i>Loading</span><span><i style="background:#1baf7a"></i>Awaiting unload</span><span><i class="plan"></i>Planned</span><span><i class="after"></i>Runs after prep</span><span><i class="late"></i>Will be late</span><span>▼ Deadline</span><span><i style="background:#f1f3f7"></i>Staff off</span>${anyFold ? '<span><i class="foldkey"></i>Folded: darker = more busy</span>' : ''}${cashKey}</div>`;
     const instTable = inst => {
       const def = INST[inst.key];
       const rows = [];
@@ -9386,7 +9438,7 @@ const PANELS = {
     const foldBtn = (key, folded) => `<button class="qfold-btn" data-act="q-fold" data-key="${esc(key)}" aria-expanded="${!folded}" title="${folded ? 'Unfold' : 'Fold'}">${folded ? '▸' : '▾'}</button>`;
     const foldNote = x => `<button class="qfold-note" data-act="q-fold" data-key="${esc(x.key)}">▸ ${esc(x.title)} ×${x.members.length}: ${runsOn(x.members)} run${runsOn(x.members) === 1 ? '' : 's'} (folded, show)</button>`;
     let anyTable = false;
-    const tables = cats.filter(c => c.key !== 'prep').map(c => {
+    const tables = cats.filter(c => c.key !== 'prep' && c.key !== 'cash').map(c => {
       const inner = c.folded ? '' : c.subs.map(x => x.folded ? foldNote(x) : x.members.map(m => { const t = instTable(m); if (t) anyTable = true; return t; }).join('')).join('');
       return `<h3 class="row qcat">${foldBtn(c.key, c.folded)}${c.title} <span class="small muted">${c.folded ? `${c.members.length} instrument${c.members.length === 1 ? '' : 's'}, ${runsOn(c.members)} runs: folded` : 'runs by instrument'}</span></h3>${inner}`;
     }).join('');
@@ -9417,7 +9469,7 @@ const PANELS = {
       <h3 class="row">${prepCat ? foldBtn('prep', prepCat.folded) : ''}🧪 Prep queue <span class="small muted">(${prep.length} batch${prep.length === 1 ? '' : 'es'}: X step, library prep and QC, in the order staff will pick them up${later ? `; ${later} more follow once earlier steps finish` : ''}${prepCat?.folded ? '; folded' : ''})</span></h3>
       ${prepCat?.folded ? '' : prepRows ? `<div style="overflow-x:auto"><table class="t q"><tr><th></th><th>Order</th><th>Step</th><th class="n">Samples</th><th>Station</th><th>When</th><th>Status</th><th>Due</th><th></th></tr>${prepRows}</table></div>` : prepHidden ? '' : '<p class="muted small">No prep waiting.</p>'}
       ${prepHidden ? `<p class="muted small">${prepHidden} more on folded stations (${[...foldedSteps].map(k => PREP_STEPS.find(([x]) => 'prep:' + x === k)[1]).join(', ')}).</p>` : ''}
-      ${empty ? '' : anyTable || cats.some(c => c.key !== 'prep' && (c.folded || c.subs.some(x => x.folded))) ? tables : (tables || '') + '<p class="muted">No runs queued. Accepted orders get runs once their libraries are prepped.</p>'}
+      ${empty ? '' : anyTable || cats.some(c => c.key !== 'prep' && c.key !== 'cash' && (c.folded || c.subs.some(x => x.folded))) ? tables : (tables || '') + '<p class="muted">No runs queued. Accepted orders get runs once their libraries are prepped.</p>'}
       <p class="tiny muted">The top rows plan every prep batch on the station that will do it: the X step of an NGS+X order on its multiomics instrument (or, for an instrument-free kit, as bench work at a lab bench), library prep on a thermal cycler, robot or walk-away system, then QC. The dark part of a prep bar needs an operator during shift hours; the light part runs on its own (a robot finishing, an instrument run, an incubation). Once an order's libraries are ready, its runs follow on the sequencer rows (dotted bars until then). Each sequencing bar is one batch: the hatched part is the platform-specific conditioning, the rest the run. On a duo the conditioning unit works on the next batch while the sequencer runs, and a grey line shows a conditioned batch waiting for a free sequencing position. Planned times assume staff work their shifts. ⏫ loads a run next, ▲▼ reorder it, ⏸ holds it until released, ⛔ aborts a running run. ⚡ Rush moves all of an order's prep and runs to the front; pick an order's library-prep station in 📋 Orders.</p>`;
     return { body };
   },
@@ -9436,30 +9488,26 @@ const PANELS = {
       ${hasClin() ? `<p class="tiny muted">🩺 Staff hired for the clinical suite work only there, on Dx orders. Research staff work on everything else, but never in the suite.</p>` : ''}<div class="list">${cands}</div>` };
   },
   finance() {
-    const key = monthKey(S.t);
-    const months = Object.keys(S.ledger).sort().reverse().slice(0, 4);
-    if (!months.includes(key)) months.unshift(key);
-    const cats = Object.keys(LEDGER_CATS).filter(c => months.some(m => S.ledger[m]?.[c]));
-    const rows = cats.map(c => `<tr><td>${LEDGER_CATS[c]}</td>${months.map(m => { const v = S.ledger[m]?.[c] || 0; return `<td class="n ${v > 0 ? 'good' : v < 0 ? '' : 'muted'}">${v ? fmtMoney(v) : '–'}</td>`; }).join('')}</tr>`).join('');
-    const totals = months.map(m => monthTotals(m).net);
     const area = S.lab.w * S.lab.h * GRID * GRID;
     const service = Object.values(S.objects).filter(o => o.kind === 'inst' && o.service).reduce((a, o) => a + serviceFee(o), 0);
     const payroll = S.staff.reduce((a, p) => a + salaryOf(p), 0) / 12;
     const small = niceRound(1e5 * priceLevel()), big = niceRound(5e5 * priceLevel());
-    return { body: `
+    const side = `
       ${infMoney() ? `<div class="okbox small">♾️ <b>Infinite Money</b> is on (⚙️ Settings): anything can be bought. Income, costs, the balance on the books and net worth are still counted as if it were off, but a negative balance never bankrupts the lab.</div>` : ''}
       <div class="kv"><dt>Balance</dt><dd class="${S.money < 0 && !infMoney() ? 'bad' : ''}">${infMoney() ? `♾️ Infinite</dd><dt>On the books</dt><dd class="${S.money < 0 ? 'bad' : ''}">` : ''}${fmtMoney(S.money)}</dd><dt>Loan</dt><dd>${fmtMoney(S.loan)} <span class="muted small">@ ${S.settings.apr}% APR</span></dd><dt>Net worth</dt><dd>${fmtMoney(netWorth())}</dd><dt>Credit available</dt><dd>${fmtMoney(availableCredit())}</dd></div>
       <div class="row wrap mt"><button class="btn sm" data-act="loan" data-amt="${small}">Borrow ${fmtMoney(small)}</button><button class="btn sm" data-act="loan" data-amt="${big}">Borrow ${fmtMoney(big)}</button><button class="btn sm ghost" data-act="repay" data-amt="${small}">Repay ${fmtMoney(small)}</button><button class="btn sm ghost" data-act="repay" data-amt="1e12">Repay all</button></div>
-      ${inflationHtml()}
+      ${inflationHtml()}`;
+    const main = `
       <h3>Balance & net worth</h3>
       <div class="row small" style="gap:14px"><span class="row" style="gap:5px"><i style="width:14px;height:2px;background:#2a78d6;display:inline-block"></i>Balance</span><span class="row" style="gap:5px"><i style="width:14px;height:2px;background:#eb6834;display:inline-block"></i>Net worth</span></div>
       <div style="position:relative"><canvas class="chart" id="fin-chart"></canvas><div id="fin-tip" class="hidden" style="position:absolute;pointer-events:none;background:rgba(38,53,74,.92);color:#fff;border-radius:8px;padding:4px 8px;font-size:11.5px;font-weight:700;white-space:nowrap"></div></div>
-      <h3>Monthly accounts</h3>
-      <div style="overflow-x:auto"><table class="t"><tr><th></th>${months.map(m => `<th class="n">${monthLabel(m)}</th>`).join('')}</tr>${rows}
-        <tr class="total"><td>Net</td>${totals.map(v => `<td class="n ${v >= 0 ? 'good' : 'bad'}">${fmtMoney(v)}</td>`).join('')}</tr></table></div>
+      ${finReportHtml()}`;
+    const run = `
       <h3>Running costs</h3>
       <div class="kv"><dt>Rent (${area.toFixed(0)} m² × $${rentRate().toFixed(rentRate() < 10 ? 2 : 0)})</dt><dd>${fmtMoney(area * rentRate())}/mo</dd><dt>Payroll</dt><dd>${fmtMoney(payroll)}/mo</dd><dt>Service contracts</dt><dd>${fmtMoney(service)}/mo</dd><dt>Electricity (now, $${elecRate().toFixed(3)}/kWh)</dt><dd>${fmtMoney(currentLoad() * 24 * 30 * elecRate())}/mo</dd><dt>Loan interest</dt><dd>${fmtMoney(S.loan * S.settings.apr / 1200)}/mo</dd></div>
-      <p class="tiny muted">Bills are paid at the end of each month. Three months in the red = bankruptcy.</p>` };
+      <p class="tiny muted">Bills are paid at the end of each month. Three months in the red = bankruptcy.</p>`;
+    const top = window.innerWidth > 860 ? `<div class="fin-top"><span class="small muted grow">Live in 🗓️ the lab queue too: its 💰 Cash flow rows.</span><span class="chip ${FVIEW.wide ? 'on' : ''}" data-act="fin-wide" title="${FVIEW.wide ? 'Back to a narrow panel, with the lab beside it' : 'Use the whole width of the screen: more periods in the report and the accounts'}">⤢ Full width</span></div>` : '';
+    return { body: `${top}<div class="fin-cols"><div class="fin-side">${side}</div><div class="fin-main">${main}</div><div class="fin-run">${run}</div></div>` };
   },
   goals() {
     const goal = goalNow(), nw = netWorth();
@@ -9513,8 +9561,9 @@ const PANELS = {
       <p>⏳ <b>Conditioning</b> times come from the sheet's <i>Platform-specific conditioning</i> column: 30 min on Illumina, 4 h on MGI, 7 h on the Roche Axelios, 13 h for Ion Torrent templating. A single instrument conditions and sequences a batch in the same position, one after the other. A <b>duo</b> system (e.g. the Axelios 1) has two units: the left one conditions the next batch while the right one sequences the current one, so a batch finishes every max(conditioning, run) hours instead of conditioning + run. Progress bars show conditioning hatched and sequencing solid.</p>
       <p>Each order needs Gb of data with a read length/Q-score requirement. The game picks the cheapest kit that fits; you can pick another. Reagent cost per run comes from the sheet — a 30× genome on a MiSeq costs a fortune, on a NovaSeq X 25B about $100. Choose wisely!</p>
       <p>📋 Each offer shows a verdict: expected profit and margin after reagents, prep and cloud costs, plus when it would be ready given your prep backlog, sequencer queues and staff hours. Late delivery costs 5% per day and reputation.</p>
-      <p>🗓️ <b>Lab queue:</b> a Gantt chart of the whole pipeline. The top rows book every prep batch on the station that will do it — X steps on multiomics instruments and benches, library prep on cyclers, robots and walk-away systems, QC on QC devices — so you can see when each order's libraries will be ready; the darker part of a prep bar needs an operator, the lighter part runs on its own. Below, every sequencer position, with the runs of orders still in prep as dotted bars. Staff take each prep batch to the station it is planned on; in 📋 Orders you can tie an order's library prep to one station. Load a run next ⏫, reorder ▲▼, hold ⏸ or abort ⛔ it, or ⚡ rush a whole order. With <i>Deadline-first</i> on, new runs and library prep are queued by customer deadline. For a big lab: the chart is grouped into 🧪 sample prep (by step), 🧬 sequencing and 🔭 multiomics (by model); <b>Fold</b> a group, or click its heading, to see it as one strip, darker where more of it is busy (its tables below hide too), and <b>↕ Squeeze</b> shows every instrument as a thin band coloured by what it is doing. The queue fills the screen's width; <i>⤢ Full width</i> turns that off. On a wide screen the queue opens beside 📋 Orders (<i>Queue alongside</i>): press 🗓️ <b>Preview</b> on an offer, or 🗓️ next to a sequencer and kit under <i>Compare options</i>, to see its prep batches and runs as dashed bars in the queue before you accept.</p>
+      <p>🗓️ <b>Lab queue:</b> a Gantt chart of the whole pipeline. The top rows book every prep batch on the station that will do it — X steps on multiomics instruments and benches, library prep on cyclers, robots and walk-away systems, QC on QC devices — so you can see when each order's libraries will be ready; the darker part of a prep bar needs an operator, the lighter part runs on its own. Below, every sequencer position, with the runs of orders still in prep as dotted bars. Staff take each prep batch to the station it is planned on; in 📋 Orders you can tie an order's library prep to one station. Load a run next ⏫, reorder ▲▼, hold ⏸ or abort ⛔ it, or ⚡ rush a whole order. With <i>Deadline-first</i> on, new runs and library prep are queued by customer deadline. For a big lab: the chart is grouped into 🧪 sample prep (by step), 🧬 sequencing and 🔭 multiomics (by model); <b>Fold</b> a group, or click its heading, to see it as one strip, darker where more of it is busy (its tables below hide too), and <b>↕ Squeeze</b> shows every instrument as a thin band coloured by what it is doing. The queue fills the screen's width; <i>⤢ Full width</i> turns that off. At the bottom, <b>💰 Cash flow</b> shows the money on the same time axis: money in green, money out red, solid for what has been paid and lighter for the plan's forecast (customers paying on delivery, reagents as each run is loaded, consumables as each prep batch starts, electricity every night and the month's bills), one row per kind of income or cost, with the balance as a line above them (dashed ahead) and a warning if it would fall below $0. Fold it to one strip, money in up and money out down. On a wide screen the queue opens beside 📋 Orders (<i>Queue alongside</i>): press 🗓️ <b>Preview</b> on an offer, or 🗓️ next to a sequencer and kit under <i>Compare options</i>, to see its prep batches and runs as dashed bars in the queue before you accept.</p>
       <p>🤖 <b>Lab kit:</b> besides the manual thermal cycler, the shop lists the library-prep and QC instruments from the sheet's <i>NGSLibraryPrep</i> worksheet. Liquid handlers prep faster and need an operator only to set each batch up (hands-on %), then finish on their own, even overnight; walk-away NGS systems need almost no one. <b>PCR on deck:</b> many liquid handlers take an on-deck PCR module (a thermal cycler on the deck: Opentrons OT-2 and Flex, the Hamilton NIMBUS, STARlet and NGS STAR, Biomek i-Series, Bravo NGS, MGISP-960…), at the add-on price the sheet gives (its <i>PCR thermal cycling capability</i> and <i>PCR cycling add-on</i> columns). Buy one with <b>+🔥 PCR</b> (or fit it later from the robot's panel) and it preps on its own, so the lab needs no separate thermal cycler; walk-away systems have PCR on board. A robot without PCR on deck (and every dispenser) only works while the lab has a thermal cycler somewhere, and staff carry each plate to it and back, so its batches need more hands-on time. QC devices differ in how many run failures they prevent and how fast they are. Shearing, size-selection and clean-up instruments, robot arms and stocked kits give lab-wide bonuses to the libraries they suit (short-read DNA, long reads, RNA). Use the tabs, chips and sliders to narrow the list.</p>
+      <p>💰 <b>Finances:</b> the balance, loans and running costs, the balance and net worth over time, and a <b>📊 Income & costs</b> report: a column per day, month, quarter or year, income stacked above zero and costs below it by kind (orders, deals and asset sales, reagents and consumables, staff, rent and electricity, buying and building, service, repairs and cloud, loan interest), with the net as a dot. Click a kind in the legend to hide it or show it again; hover a column for its numbers. The <b>Accounts</b> table below has every category for the same periods, with totals, the net and the balance at the end of each. <i>⤢ Full width</i> spreads the window across the screen, with more periods.</p>
       <p>🧩 <b>Multiplexing:</b> orders on the same sequencer and kit share queued flowcells, so small jobs can ride along for free. Turn on <i>Wait to fill flowcells</i> on an instrument to hold under-filled runs for up to ${HOLD_HOURS} h.</p>
       <p>🎓 <b>Training:</b> press 🎓 Train next to a staff member, or wait for a training offer every few weeks. A conference costs a fee and a few days away, a webinar is free but takes 2–3 h off the bench, and an article from ${esc(NEWSLETTER.author)}'s Substack <i>${esc(NEWSLETTER.name)}</i> is free and instant: the training counts as soon as the article opens in a new tab. Each route gives the same boost (${trainGainText()}), up to level ${TRAIN_MAX}, once a week per person.</p>
       <p>📜 <b>History mode</b> (📜 History, top right): the story of DNA sequencing from Sanger’s gels to today, one card per instrument in the spreadsheet’s Historical worksheet (photo, specs, why it mattered and a bit of trivia, written in its History_Facts worksheet) with illustrated moments in between: the Human Genome Project, the big acquisitions, 1000 Genomes, the first complete human genome. Beside the cards, a chart fills in as you go, a dashed line marking the card’s year: first the pre-NGS era, each Sanger sequencer over the years it was on sale, then each maker’s share of the market by year (worksheet “NGS Market Share Timeline”), with the card’s instrument drawn as a line; 📋 Table shows the numbers. ◀ ▶ or the arrow keys turn the cards, the timeline jumps to a year, ▶ Play (Space) turns them for you, and 🎮 Start a lab in … opens a new game in that year.</p>
@@ -10105,6 +10154,8 @@ function queueGroups(insts, stations) {
     if (mine.length) cats.push({ key, title, members: mine, foldable: true,
       subs: [...new Set(mine.map(i => i.key))].map(k => sub(key + ':' + k, (isX ? '🔭 ' : '🧬 ') + INST[k].name, mine.filter(i => i.key === k))) });
   }
+  // money in and out on the same time axis: what has been paid so far, and what the plan would pay (52_finance.js)
+  cats.push({ key: 'cash', title: '💰 Cash flow', members: [], subs: [], foldable: true });
   // a group holding a previewed order's sequencer or prep stations stays open while the preview lasts, so its dashed bars show
   const pvInst = UI.previewRuns && UI.previewRuns.instId, pvSt = new Set((UI.previewPrep || []).filter(j => j.st).map(j => j.st.id));
   const shown = g => g.members.some(m => m.id === pvInst || pvSt.has(m.id));
@@ -10186,6 +10237,11 @@ function ganttSvg(cats, sch) {
   };
   const rows = [];
   for (const cat of cats) {
+    if (cat.key === 'cash') {
+      const cg = cashGantt({ t0, t1, X, W, LW, RW, sq, gap, rowH, foldH, sch, folded: cat.folded });
+      rows.push({ hdr: true, lvl: 0, grp: cat, info: cg.info, h: headH }, ...cg.rows);
+      continue;
+    }
     const hue = GROUP_HUE[cat.key], word = cat.key === 'prep' ? 'station' : 'position';
     const header = (lvl, grp, info) => {
       const b = busy(grp.members.flatMap(unitsOf));
@@ -10227,11 +10283,12 @@ function ganttSvg(cats, sch) {
   const label = (text, w, min = 3) => { const maxC = Math.floor((w - 8) / 6.3); return text.length > maxC ? (maxC > min ? text.slice(0, maxC - 1) + '…' : '') : text; };
   let y = axisH, alt = 0;
   for (const row of rows) {
+    if (row.draw) { g.push(row.draw(y)); y += row.h; continue; }   // cash-flow rows draw themselves
     if (row.hdr) {   // a group heading; click to fold it to one strip or open it again
       const { grp, lvl } = row;
       const body = `<rect x="0" y="${y}" width="${W}" height="${row.h}" fill="${lvl ? '#fbfaff' : '#f3f0ff'}"/><text x="${4 + lvl * 12}" y="${y + row.h / 2 + 4}" class="gh">${grp.foldable ? (grp.folded ? '▸ ' : '▾ ') : ''}${esc(grp.title)} <tspan class="gx">${esc(row.info)}</tspan></text>`;
       const name = grp.title.replace(/^\S+\s/, '');
-      g.push(grp.foldable ? `<g data-act="q-fold" data-key="${esc(grp.key)}" class="gfold" data-tip="${esc(grp.folded ? `Unfold ${name}` : `Fold ${name} to one strip|Darker = more of them busy`)}">${body}</g>` : body);
+      g.push(grp.foldable ? `<g data-act="q-fold" data-key="${esc(grp.key)}" class="gfold" data-tip="${esc(grp.folded ? `Unfold ${name}` : grp.key === 'cash' ? `Fold ${name} to one strip|Money in up, money out down` : `Fold ${name} to one strip|Darker = more of them busy`)}">${body}</g>` : body);
       y += row.h; continue;
     }
     if (row.strip) {   // a folded group: one strip, darker where more of its units are busy
@@ -10387,7 +10444,11 @@ function renderInspector() {
   else if (sel?.type === 'shopEquip') html = inspectShopEquip(sel.id);
   else if (sel?.type === 'xplat') html = inspectXPlat(sel.id);
   // the full-width queue makes room for the inspector, so its chart is redrawn to the new width
-  const resizeQueue = on => { if (document.body.classList.contains('has-inspector') !== on && UI.panel === 'queue' && !QVIEW.narrow) { document.body.classList.toggle('has-inspector', on); renderPanel(); } };
+  const resizeQueue = on => {
+    if (document.body.classList.contains('has-inspector') === on) return;
+    if (UI.panel === 'queue' && !QVIEW.narrow) { document.body.classList.toggle('has-inspector', on); renderPanel(); }
+    else if (finWide()) { document.body.classList.toggle('has-inspector', on); drawFinanceChart(); drawFinanceReport(); }
+  };
   if (!html) { el.classList.add('hidden'); resizeQueue(false); document.body.classList.remove('has-inspector'); UI.sel = null; UI.lastInspHtml = ''; return; }
   if (html === UI.lastInspHtml && !el.classList.contains('hidden')) return;
   UI.lastInspHtml = html;
@@ -10675,6 +10736,7 @@ function drawFinanceChart() {
   if (!cv) return;
   const dpr = window.devicePixelRatio || 1;
   const W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;   // not laid out (the panel is hidden)
   cv.width = W * dpr; cv.height = H * dpr;
   const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
   const pts = S.history.length > 1 ? S.history : [{ t: S.t - 24, money: S.money, nw: netWorth() }, { t: S.t, money: S.money, nw: netWorth() }];
@@ -10829,6 +10891,9 @@ function onClick(e) {
     case 'q-squeeze': QVIEW.squeeze = !QVIEW.squeeze; saveQView(); renderPanel(); break;
     case 'q-squeeze-px': QVIEW.px = +a.dataset.v; QVIEW.squeeze = true; saveQView(); renderPanel(); break;
     case 'q-width': QVIEW.narrow = !QVIEW.narrow; saveQView(); renderPanel(true); break;
+    case 'fin-wide': FVIEW.wide = !FVIEW.wide; saveFView(); renderPanel(true); break;
+    case 'fin-period': FVIEW.period = a.dataset.v; saveFView(); renderPanel(); break;
+    case 'fin-fam': { const k = a.dataset.k; if (FVIEW.off.has(k)) FVIEW.off.delete(k); else FVIEW.off.add(k); saveFView(); renderPanel(); break; }
     case 'toggle-edf': S.settings.edf = !S.settings.edf; renderPanel(); break;
     case 'q-next': case 'q-up': case 'q-down': case 'q-hold': case 'q-abort': {
       const r = runById(id);
@@ -10977,6 +11042,372 @@ function uiTick(dtReal) {
     if (UI.sel && UI.sel.type !== 'shop' && !naming && (!UI.hoverInsp || UI.hoverRefresh % 6 === 0)) renderInspector();
     updateTutorial();
   }
+}
+
+// ===== 52_finance.js =====
+// ======================= finances: cash flow in the lab queue, and the income & costs report =======================
+// The ledger's categories in eight families, two of income and six of costs. Colours come from the validated
+// categorical palette, in an order that keeps neighbours in the stacked bars apart for colour-blind readers too:
+// top to bottom Deals & asset sales, Orders | zero | Reagents & consumables, Staff, Rent & electricity, Buying &
+// building, Service, repairs & cloud, Loan interest (worst adjacent ΔE 16.8 under deutan simulation, 17.2 normal).
+const FIN_FAMILIES = [
+  { id: 'orders', name: 'Orders', icon: '📦', inc: true, color: '#008a17', cats: ['revenue'] },
+  { id: 'other', name: 'Deals & asset sales', icon: '🤝', inc: true, color: '#00b894', cats: ['deals', 'sales'] },
+  { id: 'consum', name: 'Reagents & consumables', icon: '🧪', color: '#ee7fac', cats: ['reagents', 'prep', 'kits', 'xkits'] },
+  { id: 'staff', name: 'Staff', icon: '🧑‍🔬', color: '#f2a600', cats: ['salaries', 'hiring', 'training'] },
+  { id: 'premises', name: 'Rent & electricity', icon: '🏢', color: '#257de0', cats: ['rent', 'electricity'] },
+  { id: 'capex', name: 'Buying & building', icon: '🏗️', color: '#ec4647', cats: ['instruments', 'equipment', 'construction'] },
+  { id: 'upkeep', name: 'Service, repairs & cloud', icon: '🔧', color: '#6a4ce2', cats: ['service', 'repairs', 'cloud'] },
+  { id: 'interest', name: 'Loan interest', icon: '🏦', color: '#f47230', cats: ['interest'] },
+];
+const FAM_OF = Object.fromEntries(FIN_FAMILIES.flatMap(f => f.cats.map(c => [c, f.id])));
+const famOf = cat => FAM_OF[cat] || 'other';
+// the lab queue's cash flow: money coming in is green, money going out red (a forecast in lighter tints)
+const CASH_IN = '#008a17', CASH_OUT = '#ec4647', CASH_INK = '#26354a';
+const signed = v => fmtMoney(v, true);
+// hours since 1 Jan of the start year at the start of a calendar day (month m from 0; it may overflow into later years)
+const tOfDate = (y, m, d = 1) => (Date.UTC(y, m, d) - Date.UTC(S.startYear, 0, 1)) / 3600e3;
+
+// ---- Finances window preferences (remembered between visits): full width, report period, families hidden
+const FVIEW_KEY = 'ngsfever.finView.v1';
+const FIN_PERIODS = [['day', 'Days'], ['month', 'Months'], ['quarter', 'Quarters'], ['year', 'Years']];
+const FVIEW = (() => {
+  let v = null;
+  try { v = JSON.parse(lsGet(FVIEW_KEY) || 'null'); } catch { v = null; }
+  v = v && typeof v === 'object' ? v : {};
+  return { wide: !!v.wide, period: FIN_PERIODS.some(([k]) => k === v.period) ? v.period : 'month',
+    off: new Set(Array.isArray(v.off) ? v.off.filter(k => FIN_FAMILIES.some(f => f.id === k)) : []) };
+})();
+function saveFView() { lsSet(FVIEW_KEY, JSON.stringify({ wide: FVIEW.wide, period: FVIEW.period, off: [...FVIEW.off] })); }
+const finWide = () => UI.panel === 'finance' && FVIEW.wide;
+
+// ---- forecast: the money the plan in the lab queue would move, up to tEnd. Each item {t, cat, v, label}.
+function cashForecast(sch, tEnd) {
+  const out = [], add = (t, cat, v, label) => { if (t > S.t && t <= tEnd && Math.abs(v) >= 0.5) out.push({ t, cat, v, label }); };
+  const lateF = (o, t) => {
+    const d = Math.max(0, (t - (o.projectDue ?? o.due)) / 24);
+    return d <= 0 ? 1 : o.dx ? Math.max(0.3, 1 - DX_LATE * dealMod('dxLate') * Math.ceil(d)) : Math.max(0.5, 1 - 0.05 * Math.ceil(d));
+  };
+  const cloud = computeCapacity() > 0 ? 0 : cloudRate() * (S.staff.some(p => p.role === 'bfx') ? 0.5 : 1);
+  // customers pay on delivery, less any late penalty
+  for (const o of activeOrders()) {
+    const t = orderReadyAt(o);
+    if (!isFinite(t)) continue;
+    const f = lateF(o, t);
+    add(t, 'revenue', o.price * f * (o.sampleF ?? 1), `${customer(o)[1]} · ${orderType(o).name}${f < 1 ? ` (${Math.round((1 - f) * 100)}% late penalty)` : ''}`);
+    if (cloud && o.stage !== 'analysis') add(Math.max(S.t + 0.01, t - 12), 'cloud', -o.gb * cloud, `Cloud analysis · ${customer(o)[1]}`);
+  }
+  // reagents as each planned run is loaded, runs of orders still in prep included
+  for (const [rid, p] of sch.runs) {
+    const r = runById(rid), inst = r && S.objects[r.instId];
+    if (!inst || (r.status !== 'waiting' && r.status !== 'queued')) continue;
+    const kit = INST[inst.key].kits[r.kitIdx];
+    if (kit) add(p.cStart ?? p.start, 'reagents', -kitCost(inst.key, kit), `${instName(inst)} · ${kit.label} · ${runLabel(r)}`);
+  }
+  for (const b of sch.later) {
+    const o = orderById(b.orderId), inst = S.objects[b.instId], kit = o && inst && INST[inst.key].kits[o.kitIdx];
+    if (kit) add(b.cStart ?? b.start, 'reagents', -kitCost(inst.key, kit), `${instName(inst)} · ${kit.label} · ${customer(o)[1]} (after prep)`);
+  }
+  // consumables as each planned X step or library-prep batch starts
+  for (const j of sch.prep.jobs) {
+    if (!j.st || j.live || j.task?.started || !isFinite(j.start)) continue;
+    const c = j.kind === 'prep' ? j.n * prepPlan(j.o).cost : j.kind === 'xstep' ? j.n * xPlan(j.o).cost : 0;
+    add(j.start, 'prep', -c * priceLevel(), `${TASK_LABEL[j.kind]} · ${customer(j.o)[1]} ×${j.n}`);
+  }
+  // electricity each midnight at today's load; salaries, rent, service contracts, interest and deals at the month's end
+  const area = S.lab.w * S.lab.h * GRID * GRID;
+  const payroll = S.staff.reduce((a, p) => a + salaryOf(p) / 12, 0);
+  const service = Object.values(S.objects).reduce((a, o) => a + (o.kind === 'inst' && o.service ? serviceFee(o) : 0), 0);
+  const deals = S.sim ? 0 : (S.deals || []).reduce((a, d) => a + (d.monthly || 0), 0) * priceLevel();
+  const elecDay = currentLoad() * 24 * elecRate();
+  for (let d = Math.floor(S.t / 24) + 1; d * 24 - 1e-3 <= tEnd; d++) {
+    const t = d * 24 - 1e-3;   // booked to the day (and month) that ends
+    add(t, 'electricity', -elecDay, 'Electricity for the day, at the load now');
+    if (gameDate(d * 24).getUTCDate() === 1) {
+      add(t, 'salaries', -payroll, `Salaries · ${S.staff.length} staff`);
+      add(t, 'rent', -area * rentRate(), `Rent · ${Math.round(area)} m²`);
+      add(t, 'service', -service, 'Service contracts');
+      add(t, 'interest', -S.loan * S.settings.apr / 1200, 'Loan interest');
+      add(t, 'deals', deals, 'Deals: monthly payments');
+    }
+  }
+  return out;
+}
+
+// ---- the lab queue's 💰 Cash flow group: rows on the queue's own time axis.
+// Unfolded: the balance (actual, then forecast), then a row per family with a bar per time slice (height: share of the
+// row's biggest slice; the tooltip has the amounts). Folded: one strip, income up and costs down from a midline.
+// Squeezed: a thin band per family, darker where more money moves.
+function roundedBar(x, base, h, w, up, fill, rad = 3, extra = '') {
+  if (h < 0.3 || w <= 0) return '';
+  const r = Math.min(rad, w / 2, h);
+  const yt = up ? base - h : base + h, s = up ? 1 : -1;
+  if (r <= 0.3) return `<rect x="${x.toFixed(1)}" y="${Math.min(base, yt).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" fill="${fill}"${extra}/>`;
+  // square at the baseline, rounded at the data end
+  return `<path d="M${x.toFixed(1)},${base.toFixed(1)}V${(yt + s * r).toFixed(1)}Q${x.toFixed(1)},${yt.toFixed(1)} ${(x + r).toFixed(1)},${yt.toFixed(1)}H${(x + w - r).toFixed(1)}Q${(x + w).toFixed(1)},${yt.toFixed(1)} ${(x + w).toFixed(1)},${(yt + s * r).toFixed(1)}V${base.toFixed(1)}Z" fill="${fill}"${extra}/>`;
+}
+function cashGantt(cx) {
+  const { t0, t1, X, W, LW, RW, sq, gap, rowH, foldH, sch, folded } = cx;
+  const pxh = (W - LW - RW) / (t1 - t0);
+  const bh = [1, 2, 3, 4, 6, 8, 12, 24, 48].find(h => h * pxh >= 6) || 48;
+  const kA = Math.floor(t0 / bh), kB = Math.ceil(t1 / bh) - 1, kNow = Math.floor(S.t / bh);
+  const fams = FIN_FAMILIES.map(f => ({ f, act: new Map(), fc: new Map(), cats: new Map(), items: new Map(), sumA: 0, sumF: 0 }));
+  const F = Object.fromEntries(fams.map(x => [x.f.id, x]));
+  const add = (m, k, v) => m.set(k, (m.get(k) || 0) + v);
+  const past = [];
+  for (const [h, cat, v] of S.cash || []) {
+    if (h + 1 <= t0 || h > S.t) continue;
+    past.push([h, v]);
+    const x = F[famOf(cat)], k = Math.floor(h / bh);
+    add(x.act, k, v); x.sumA += v;
+    if (!x.cats.has(k)) x.cats.set(k, new Map());
+    add(x.cats.get(k), cat, v);
+  }
+  const fc = cashForecast(sch, t1);
+  for (const e of fc) {
+    const x = F[famOf(e.cat)], k = Math.floor(e.t / bh);
+    add(x.fc, k, e.v); x.sumF += e.v;
+    if (!x.items.has(k)) x.items.set(k, []);
+    x.items.get(k).push(e);
+  }
+  const span = k => `${fmtWhen(Math.max(t0, k * bh))} → ${fmtWhen(Math.min(t1, (k + 1) * bh))}`;
+  const tipOf = (x, k) => {
+    const a = x.act.get(k) || 0, f = x.fc.get(k) || 0, lines = [`${signed(a + f)} · ${x.f.icon} ${x.f.name}`, span(k)];
+    if (a) lines.push(`So far: ${signed(a)}${x.cats.get(k).size > 1 ? ' (' + [...x.cats.get(k)].map(([c, v]) => `${LEDGER_CATS[c] || c} ${signed(v)}`).join(', ') + ')' : ''}`);
+    if (f) {
+      const it = x.items.get(k).slice().sort((p, q) => Math.abs(q.v) - Math.abs(p.v));
+      lines.push(`Forecast: ${signed(f)}`, ...it.slice(0, 4).map(e => `• ${signed(e.v)} ${e.label}`));
+      if (it.length > 4) lines.push(`• … and ${it.length - 4} more`);
+    }
+    return lines.join('|');
+  };
+  const keys = x => [...new Set([...x.act.keys(), ...x.fc.keys()])].filter(k => k >= kA && k <= kB);
+  const xs = k => X(k * bh), xe = k => X((k + 1) * bh);
+  // the balance: back from today's through the cash log, then forward through the forecast
+  const pastIn = past.sort((a, b) => a[0] - b[0]);
+  let b0 = S.money;
+  for (const [, v] of pastIn) b0 -= v;
+  const pts = [[t0, b0]];
+  let bal = b0;
+  for (const [h, v] of pastIn) { pts.push([Math.max(t0, h), bal]); bal += v; pts.push([Math.max(t0, h), bal]); }
+  pts.push([S.t, S.money]);
+  const nowIdx = pts.length - 1;
+  bal = S.money;
+  let minB = S.money, minAt = S.t, below = null;
+  for (const e of fc.slice().sort((a, b) => a.t - b.t)) {
+    pts.push([e.t, bal]); bal += e.v; pts.push([e.t, bal]);
+    if (bal < minB) { minB = bal; minAt = e.t; }
+    if (bal < 0 && below === null) below = e.t;
+  }
+  pts.push([t1, bal]);
+  const mt = monthTotals(monthKey(S.t));
+  const info = `this month ${signed(mt.inc)} in · ${fmtMoney(mt.exp)} out · balance ${fmtMoney(S.money)}${below !== null ? ` · ⚠ below $0 ${fmtWhen(below)}` : ''}`;
+  const rows = [];
+  const any = fams.filter(x => keys(x).length);
+  if (folded) {   // one strip: income up, costs down
+    rows.push({ h: foldH, draw: y => {
+      const mid = y + foldH / 2, half = foldH / 2 - (sq ? 0.5 : 2), g = [];
+      const ks = [...new Set(any.flatMap(keys))];
+      const sums = new Map(ks.map(k => { let inA = 0, inF = 0, outA = 0, outF = 0;
+        for (const x of any) { const a = x.act.get(k) || 0, f = x.fc.get(k) || 0; if (a > 0) inA += a; else outA += a; if (f > 0) inF += f; else outF += f; }
+        return [k, { inA, inF, outA, outF }]; }));
+      const peak = Math.max(1, ...[...sums.values()].flatMap(s => [s.inA + s.inF, -(s.outA + s.outF)]));
+      g.push(`<line x1="${LW}" x2="${W - RW}" y1="${mid}" y2="${mid}" stroke="#c2c9d4" stroke-width="1"/>`);
+      let net = 0;
+      for (const [k, s] of sums) {
+        net += s.inA + s.inF + s.outA + s.outF;
+        const x0 = xs(k), w = Math.max(1, xe(k) - x0 - (xe(k) - x0 > 4 ? 2 : 0.5));
+        const ha = s.inA / peak * half, hf = s.inF / peak * half, la = -s.outA / peak * half, lf = -s.outF / peak * half;
+        const tip = [`${signed(s.inA + s.inF + s.outA + s.outF)} net`, span(k), `In ${signed(s.inA + s.inF)}${s.inF ? ` (forecast ${signed(s.inF)})` : ''}`, `Out ${fmtMoney(s.outA + s.outF)}${s.outF ? ` (forecast ${fmtMoney(s.outF)})` : ''}`].join('|');
+        g.push(`<g class="cashcol" data-tip="${esc(tip)}"><rect class="cashhit" x="${x0.toFixed(1)}" y="${y}" width="${Math.max(1, xe(k) - x0).toFixed(1)}" height="${foldH}" fill="transparent"/>
+          ${roundedBar(x0, mid - 0.5, ha, w, true, CASH_IN, sq || hf ? 0 : 3)}${roundedBar(x0, mid - 0.5 - ha, hf, w, true, mixHex('#ffffff', CASH_IN, 0.4), sq ? 0 : 3)}
+          ${roundedBar(x0, mid + 0.5, la, w, false, CASH_OUT, sq || lf ? 0 : 3)}${roundedBar(x0, mid + 0.5 + la, lf, w, false, mixHex('#ffffff', CASH_OUT, 0.4), sq ? 0 : 3)}</g>`);
+      }
+      if (!sq) g.push(`<text x="14" y="${y + 14}" class="gl">${esc(`${signed(net)} net in view`)}</text>`);
+      return g.join('');
+    } });
+    return { info, rows };
+  }
+  if (!sq) rows.push({ h: 42, draw: y => {   // the balance, a step line: solid so far, dashed ahead
+    const g = [], top = y + 6, bot = y + 36;
+    let lo = Math.min(...pts.map(p => p[1])), hi = Math.max(...pts.map(p => p[1]));
+    if (hi - lo < 1) { hi += 1; lo -= 1; }
+    const Y = v => bot - (v - lo) / (hi - lo) * (bot - top);
+    if (lo < 0 && hi > 0) g.push(`<rect x="${LW}" y="${Y(0).toFixed(1)}" width="${W - RW - LW}" height="${(bot - Y(0)).toFixed(1)}" fill="#fde9e9"/><line x1="${LW}" x2="${W - RW}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" stroke="#e8a3a3" stroke-width="1"/>`);
+    const path = list => list.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
+    g.push(`<path d="${path(pts.slice(nowIdx))}" fill="none" stroke="${CASH_INK}" stroke-opacity="0.65" stroke-width="1.5" stroke-dasharray="5 3" stroke-linejoin="round"/>`);
+    g.push(`<path d="${path(pts.slice(0, nowIdx + 1))}" fill="none" stroke="${CASH_INK}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`);
+    g.push(`<circle cx="${X(S.t).toFixed(1)}" cy="${Y(S.money).toFixed(1)}" r="6" fill="#ffffff"/><circle cx="${X(S.t).toFixed(1)}" cy="${Y(S.money).toFixed(1)}" r="4" fill="${CASH_INK}"/>`);
+    if (minB < S.money - 0.5 && minAt > S.t) g.push(`<circle cx="${X(minAt).toFixed(1)}" cy="${Y(minB).toFixed(1)}" r="3.5" fill="${minB < 0 ? CASH_OUT : '#ffffff'}" stroke="${minB < 0 ? '#ffffff' : CASH_INK}" stroke-width="1.5"/>`);
+    g.push(`<text x="4" y="${y + 15}" class="gl">💰 Balance</text><text x="4" y="${y + 30}" class="gx">${esc(fmtMoney(lo))} – ${esc(fmtMoney(hi))}</text>`);
+    // a column per time slice: hover reads the balance at its end
+    const balAt = t => { let v = pts[0][1]; for (const p of pts) { if (p[0] > t) break; v = p[1]; } return v; };
+    for (let k = kA; k <= kB; k++) {
+      const x0 = xs(k), x1 = xe(k), tEnd = Math.min(t1, (k + 1) * bh);
+      const tip = `${fmtMoney(balAt(tEnd))} balance|${k * bh + bh <= S.t ? 'at' : k > kNow ? 'forecast for' : 'by'} ${fmtWhen(tEnd)}${k === kNow ? `|Now ${fmtMoney(S.money)}` : ''}${minAt > S.t && k === Math.floor(minAt / bh) ? `|Lowest ahead: ${fmtMoney(minB)}` : ''}`;
+      g.push(`<rect class="cashhit" x="${x0.toFixed(1)}" y="${y}" width="${Math.max(1, x1 - x0).toFixed(1)}" height="42" fill="transparent" data-tip="${esc(tip)}"/>`);
+    }
+    return g.join('');
+  } });
+  for (const x of any) rows.push({ h: sq ? sq + gap : rowH, draw: y => {
+    const g = [], ks = keys(x), col = v => (v >= 0 ? CASH_IN : CASH_OUT);
+    const peak = Math.max(1, ...ks.map(k => { const a = x.act.get(k) || 0, f = x.fc.get(k) || 0; return Math.sign(a) === Math.sign(f) ? Math.abs(a + f) : Math.max(Math.abs(a), Math.abs(f)); }));
+    const total = `${x.f.icon} ${x.f.name}|In view: ${signed(x.sumA + x.sumF)}${x.sumA && x.sumF ? ` (${signed(x.sumA)} so far, ${signed(x.sumF)} forecast)` : x.sumF ? ' (forecast)' : ''}|${sq ? 'Darker' : 'Taller'} = more money: this row's biggest slice is ${fmtMoney(peak)}`;
+    if (sq) {
+      g.push(`<rect x="4" y="${y}" width="10" height="${sq}" fill="${x.f.inc ? CASH_IN : CASH_OUT}" data-tip="${esc(total)}"/>`);
+      for (const k of ks) {
+        const a = x.act.get(k) || 0, f = x.fc.get(k) || 0, v = a + f, x0 = xs(k);
+        const c = mixHex('#e4e9f2', col(v), (a ? 0.3 : 0.12) + (a ? 0.7 : 0.38) * Math.min(1, Math.abs(v) / peak));
+        g.push(`<rect x="${x0.toFixed(1)}" y="${y}" width="${Math.max(1, xe(k) - x0).toFixed(1)}" height="${sq}" fill="${c}" data-tip="${esc(tipOf(x, k))}"/>`);
+      }
+      return g.join('');
+    }
+    const name = x.f.name.length > 17 ? x.f.name.slice(0, 16) + '…' : x.f.name;
+    g.push(`<line x1="0" x2="${W}" y1="${y + 0.5}" y2="${y + 0.5}" stroke="#eef1f6"/><text x="4" y="${y + 14}" class="gl" data-tip="${esc(total)}">${x.f.icon} ${esc(name)}</text>`);
+    const base = y + rowH - 3, maxH = rowH - 6;
+    for (const k of ks) {
+      const a = x.act.get(k) || 0, f = x.fc.get(k) || 0, x0 = xs(k), cw = xe(k) - x0, w = Math.max(1, cw - (cw > 4 ? 2 : 0.5));
+      const ha = Math.abs(a) / peak * maxH, hf = Math.abs(f) / peak * maxH, stack = a && Math.sign(a) === Math.sign(f);
+      g.push(`<g class="cashcol" data-tip="${esc(tipOf(x, k))}"><rect class="cashhit" x="${x0.toFixed(1)}" y="${y}" width="${Math.max(1, cw).toFixed(1)}" height="${rowH}" fill="transparent"/>
+        ${roundedBar(x0, base, ha, w, true, col(a), stack && hf ? 0 : 3)}${roundedBar(x0, stack ? base - ha : base, hf, w, true, mixHex('#ffffff', col(f), 0.4))}</g>`);
+    }
+    return g.join('');
+  } });
+  if (!any.length) rows.push({ h: rowH, draw: y => `<text x="14" y="${y + 14}" class="gl">No money moves in view yet</text>` });
+  return { info, rows };
+}
+
+// ---- 📊 Income & costs report in the Finances window: a stacked column per period (income above zero, costs below,
+// the net as a dot), a legend that hides or shows families, and the accounts table for the same periods.
+function finPeriods(kind) {
+  const n = { day: FVIEW.wide ? 30 : 14, month: FVIEW.wide ? 24 : 6, quarter: FVIEW.wide ? 12 : 4, year: FVIEW.wide ? 12 : 5 }[kind];
+  const now = gameDate(S.t), Y = now.getUTCFullYear(), M = now.getUTCMonth();
+  const firstKey = Object.keys(S.ledger).sort()[0] || monthKey(S.t);
+  const [fy, fm] = firstKey.split('-').map(Number), first = fy * 12 + fm - 1;
+  const out = [];
+  const months = (y, m, k) => Array.from({ length: k }, (_, i) => { const a = y * 12 + m + i; return `${Math.floor(a / 12)}-${String(a % 12 + 1).padStart(2, '0')}`; });
+  if (kind === 'day') {
+    const d1 = Math.floor(S.t / 24), d0 = Math.max(0, d1 - n + 1);
+    for (let d = d0; d <= d1; d++) {
+      const dt = gameDate(d * 24);
+      out.push({ id: 'd' + d, a: d * 24, b: d * 24 + 24, label: `${dt.getUTCDate()} ${MONTHS[dt.getUTCMonth()]}`, short: String(dt.getUTCDate()), full: `${dt.getUTCDate()} ${MONTHS[dt.getUTCMonth()]}`, ctx: dt.getUTCMonth(), cur: d === d1, day: d });
+    }
+  } else if (kind === 'month') {
+    for (let i = n - 1; i >= 0; i--) {
+      const a = Y * 12 + M - i;
+      if (a < first) continue;
+      const y = Math.floor(a / 12), m = a % 12;
+      out.push({ id: 'm' + a, a: tOfDate(y, m), b: tOfDate(y, m + 1), label: `${MONTHS[m]} ${y}`, short: MONTHS[m], full: `${MONTHS[m]} ${y}`, ctx: y, cur: i === 0, months: months(y, m, 1) });
+    }
+  } else if (kind === 'quarter') {
+    const q = Math.floor(M / 3);
+    for (let i = n - 1; i >= 0; i--) {
+      const a = Y * 4 + q - i, y = Math.floor(a / 4), qq = a % 4;
+      if (y * 12 + qq * 3 + 2 < first) continue;
+      out.push({ id: 'q' + a, a: tOfDate(y, qq * 3), b: tOfDate(y, qq * 3 + 3), label: `Q${qq + 1} ${y}`, short: `Q${qq + 1}`, full: `Q${qq + 1} ${y}`, ctx: y, cur: i === 0, months: months(y, qq * 3, 3) });
+    }
+  } else {
+    for (let y = Math.max(fy, Y - n + 1); y <= Y; y++) out.push({ id: 'y' + y, a: tOfDate(y, 0), b: tOfDate(y + 1, 0), label: String(y), short: String(y), full: String(y), ctx: 0, cur: y === Y, months: months(y, 0, 12) });
+  }
+  // what each period took and paid, by ledger category and by family
+  for (const p of out) {
+    const cats = {};
+    if (p.months) { for (const k of p.months) for (const [c, v] of Object.entries(S.ledger[k] || {})) cats[c] = (cats[c] || 0) + v; }
+    else for (const [h, c, v] of S.cash || []) if (h >= p.a && h < p.b) cats[c] = (cats[c] || 0) + v;
+    p.cats = cats;
+    p.fam = Object.fromEntries(FIN_FAMILIES.map(f => [f.id, f.cats.reduce((a, c) => a + (cats[c] || 0), 0)]));
+    for (const [c, v] of Object.entries(cats)) if (!FAM_OF[c]) p.fam.other += v;
+    p.inc = Object.values(cats).reduce((a, v) => a + Math.max(0, v), 0);
+    p.exp = Object.values(cats).reduce((a, v) => a + Math.min(0, v), 0);
+    p.net = p.inc + p.exp;
+    // the balance at the period's end: today's for the current one, else the last daily sample before its end
+    let end = null;
+    if (p.cur) end = S.money;
+    else for (const h of S.history) { if (h.t > p.b + 0.5) break; if (h.t >= p.a) end = h.money; }
+    p.end = end;
+  }
+  return out;
+}
+function finReportHtml() {
+  const P = finPeriods(FVIEW.period);
+  UI.finP = P;
+  const seen = FIN_FAMILIES.filter(f => FVIEW.off.has(f.id) || P.some(p => Math.abs(p.fam[f.id]) >= 0.5));
+  const chips = FIN_PERIODS.map(([k, l]) => `<span class="chip ${FVIEW.period === k ? 'on' : ''}" data-act="fin-period" data-v="${k}">${l}</span>`).join('');
+  const legend = seen.map(f => `<span class="chip lg ${FVIEW.off.has(f.id) ? '' : 'on'}" data-act="fin-fam" data-k="${f.id}" title="${FVIEW.off.has(f.id) ? 'Show' : 'Hide'} ${esc(f.name)} in the chart" aria-pressed="${!FVIEW.off.has(f.id)}"><i style="background:${f.color}"></i>${f.icon} ${esc(f.name)}</span>`).join('')
+    + `<span class="lgnet"><i></i>Net</span>`;
+  const dayNote = FVIEW.period === 'day' ? `<p class="tiny muted">Daily detail covers the last ${CASH_DAYS} days${S.cash?.length ? `, from ${fmtDate(S.cash[0][0], false)}` : ''}. Bills for a month are paid on its last day.</p>` : '';
+  // the accounts: families and their categories, by period, with the period totals, net and balance at the end
+  const show = P.slice(-(FVIEW.wide ? 24 : 6));
+  const cell = (v, cls = '') => `<td class="n ${cls} ${Math.abs(v) < 0.5 ? 'muted' : v > 0 ? 'good' : ''}">${Math.abs(v) < 0.5 ? '–' : fmtMoney(v)}</td>`;
+  const sum = f => show.reduce((a, p) => a + f(p), 0);
+  const body = [];
+  for (const inc of [true, false]) {
+    body.push(`<tr class="fhead"><td>${inc ? 'Income' : 'Costs'}</td>${show.map(p => cell(inc ? p.inc : p.exp)).join('')}${cell(sum(p => inc ? p.inc : p.exp))}</tr>`);
+    for (const f of FIN_FAMILIES.filter(f => !!f.inc === inc)) {
+      if (!show.some(p => Math.abs(p.fam[f.id]) >= 0.5)) continue;
+      body.push(`<tr class="ffam"><td><i class="sw" style="background:${f.color}"></i>${f.icon} ${esc(f.name)}</td>${show.map(p => cell(p.fam[f.id])).join('')}${cell(sum(p => p.fam[f.id]))}</tr>`);
+      for (const c of f.cats) if (show.some(p => Math.abs(p.cats[c] || 0) >= 0.5)) body.push(`<tr class="fcat"><td>${esc(LEDGER_CATS[c] || c)}</td>${show.map(p => cell(p.cats[c] || 0)).join('')}${cell(sum(p => p.cats[c] || 0))}</tr>`);
+    }
+  }
+  body.push(`<tr class="total"><td>Net</td>${show.map(p => `<td class="n ${p.net >= 0 ? 'good' : 'bad'}">${fmtMoney(p.net)}</td>`).join('')}<td class="n ${sum(p => p.net) >= 0 ? 'good' : 'bad'}">${fmtMoney(sum(p => p.net))}</td></tr>`);
+  body.push(`<tr class="fbal"><td>Balance at the end</td>${show.map(p => `<td class="n">${p.end === null ? '–' : fmtMoney(p.end)}</td>`).join('')}<td></td></tr>`);
+  const table = `<div class="fin-table"><table class="t fin"><tr><th></th>${show.map(p => `<th class="n">${esc(p.label)}${p.cur ? '<br><span class="tiny muted">so far</span>' : ''}</th>`).join('')}<th class="n">Total</th></tr>${body.join('')}</table></div>`;
+  return `<h3>📊 Income & costs</h3>
+    <div class="row wrap"><span class="small muted bold">By</span>${chips}</div>
+    <div class="chips finlegend mt">${legend}</div>
+    <div id="fin-report" class="finrep" role="img" aria-label="Income and costs by ${FVIEW.period}: income stacked above zero, costs below, the net as a dot"></div>${dayNote}
+    <h3>Accounts <span class="small muted">(${FIN_PERIODS.find(([k]) => k === FVIEW.period)[1].toLowerCase()})</span></h3>${table}`;
+}
+function drawFinanceReport() {
+  const host = document.getElementById('fin-report'), P = UI.finP;
+  if (!host || !P || !host.clientWidth) return;
+  const W = Math.max(280, host.clientWidth), H = FVIEW.wide ? 300 : 230, L = 56, R = 10, T = 12, B = 30;
+  const on = FIN_FAMILIES.filter(f => !FVIEW.off.has(f.id));
+  const ups = P.map(p => on.reduce((a, f) => a + Math.max(0, p.fam[f.id]), 0)), downs = P.map(p => on.reduce((a, f) => a + Math.min(0, p.fam[f.id]), 0));
+  let hi = Math.max(0, ...ups, ...P.map(p => p.net)), lo = Math.min(0, ...downs, ...P.map(p => p.net));
+  if (hi - lo < 1) hi = lo + 1000;
+  const niceStep = r => { const e = Math.pow(10, Math.floor(Math.log10(r / 4))); return [1, 2, 2.5, 5, 10].map(m => m * e).find(s => r / s <= 5); };
+  const st = niceStep(hi - lo); lo = Math.floor(lo / st - 1e-9) * st; hi = Math.ceil(hi / st - 1e-9) * st;
+  const Y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  const band = (W - L - R) / P.length, bw = Math.min(24, Math.max(4, band * 0.62));
+  const cxOf = i => L + band * (i + 0.5);
+  const g = [`<rect x="0" y="0" width="${W}" height="${H}" fill="#ffffff"/>`];
+  for (let v = lo; v <= hi + 1e-6; v += st) g.push(`<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="${Math.abs(v) < 1e-6 ? '#9aa6b2' : '#e7e7e7'}" stroke-width="1"/><text x="${L - 6}" y="${(Y(v) + 3.5).toFixed(1)}" class="fax" text-anchor="end">${esc(fmtMoney(v))}</text>`);
+  // x labels: as many as fit, counted back from the current period; the first, and the first of each new month (or
+  // year), says which
+  const every = Math.max(1, Math.ceil(54 / band));
+  let ctx = null;
+  P.forEach((p, i) => {
+    if (p.cur) g.push(`<rect x="${(cxOf(i) - band / 2).toFixed(1)}" y="${T}" width="${band.toFixed(1)}" height="${H - T - B}" fill="#f6f3ff"/>`);
+    if ((P.length - 1 - i) % every) return;
+    g.push(`<text x="${cxOf(i).toFixed(1)}" y="${H - B + 16}" class="fax${p.cur ? ' cur' : ''}" text-anchor="middle">${esc(p.ctx !== ctx && band * every >= 40 ? p.full : p.short)}</text>`);
+    ctx = p.ctx;
+  });
+  const y0 = Y(0);
+  P.forEach((p, i) => {
+    const x = cxOf(i) - bw / 2;
+    for (const up of [true, false]) {
+      const segs = on.filter(f => (up ? p.fam[f.id] > 0 : p.fam[f.id] < 0)).map(f => [f, Math.abs(Y(p.fam[f.id]) - y0)]).filter(([, h]) => h >= 0.3);
+      let base = y0;
+      segs.forEach(([f, h], k) => {
+        const last = k === segs.length - 1, hh = last ? h : Math.max(0.3, h - 2);
+        g.push(roundedBar(x, base, hh, bw, up, f.color, last ? 4 : 0));
+        base += up ? -h : h;
+      });
+    }
+  });
+  // the net: a dot per period (2 px surface ring), joined by a thin line
+  const np = P.map((p, i) => [cxOf(i), Y(p.net)]);
+  if (np.length > 1) g.push(`<path d="${np.map((q, i) => `${i ? 'L' : 'M'}${q[0].toFixed(1)},${q[1].toFixed(1)}`).join('')}" fill="none" stroke="${CASH_INK}" stroke-opacity="0.45" stroke-width="1.5" stroke-linejoin="round"/>`);
+  for (const [x, y] of np) g.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="6" fill="#ffffff"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="${CASH_INK}"/>`);
+  // hover: one column per period, the whole height; the readout lists every family
+  P.forEach((p, i) => {
+    const lines = [`${signed(p.net)} net · ${p.label}${p.cur ? ' (so far)' : ''}`,
+      ...FIN_FAMILIES.filter(f => Math.abs(p.fam[f.id]) >= 0.5).map(f => `${signed(p.fam[f.id])}  ${f.icon} ${f.name}${FVIEW.off.has(f.id) ? ' (hidden)' : ''}`),
+      `Income ${fmtMoney(p.inc)} · costs ${fmtMoney(p.exp)}`, p.end !== null ? `Balance at the end ${fmtMoney(p.end)}` : ''].filter(Boolean);
+    g.push(`<rect class="fhit" x="${(cxOf(i) - band / 2).toFixed(1)}" y="${T}" width="${band.toFixed(1)}" height="${H - T}" fill="transparent" data-tip="${esc(lines.join('|'))}"/>`);
+  });
+  host.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${g.join('')}</svg>`;
 }
 
 // ===== 55_simmode.js =====
@@ -12562,7 +12993,7 @@ window.NGS = {
   isAvailableInShop, instPrice, instStatus, typesIn, typeAt, priceLevel, payLevel, rentRate, elecRate, salaryOf, equipPrice, goalNow, netWorth, availableCredit,
   fmtMoney, gameDate, ROLES, ORDER_TYPES, takeLoan, saveGame, readSave, showNewGameModal, adoptXKit, XPLAT, XASSAY,
   schedule, invalidateSchedule, prepReadyAt, prepRoute, prepBlocker, xAssayOf, stationName, findPath,
-  fitPcr, pcrFitCost, handsOnShare, labHasCycler, prepHandsOn,
+  fitPcr, pcrFitCost, handsOnShare, labHasCycler, prepHandsOn, cashForecast, finPeriods, FIN_FAMILIES, monthTotals,
   OFFERS, takeDeal, dealOffer, openClinicalSuite, storageFill, storageCap, sideOf, serves, dealMod, dxRateF, ruoRateF, dxPriceF, kitCost, clinPlaceRule, installPrice, moveObject,
 };
 init();
